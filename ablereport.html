@@ -380,6 +380,15 @@ var XLSX={};function make_xlsx_lib(a){a.version="0.18.5",a.style_version="1.2.0"
   .sheet-scroll{ background:#E8E4DC; }
   .toast{ background:var(--ink); color:#F4EFE3; }
   .mini-badge{ background:var(--paper); border:1px solid var(--line); color:var(--ink-2); font-weight:600; }
+  /* ===== 목록: 모든 셀 한 줄 표시 (넘치면 … / 마우스 올리면 전체 내용) ===== */
+  table.list{ table-layout:fixed; width:calc(100% - 2px); min-width:1080px; }   /* 좁은 화면은 가로 스크롤, 2px=테두리 보정 */
+  table.list tbody td{ white-space:nowrap; overflow:hidden; text-overflow:ellipsis; vertical-align:middle; padding-top:12px; padding-bottom:12px; }
+  table.list thead th{ white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  table.list .flt{ width:100%; min-width:0; }
+  table.list td.cell-actions{ overflow:visible; text-align:right; padding-right:10px; white-space:nowrap; }
+  table.list .flt{ padding-left:6px; padding-right:2px; font-size:12px; }
+  table.list td.cell-actions .btn{ padding:6px 10px; }
+  table.list .sev-dot{ vertical-align:middle; }
 </style>
 </head>
 <body>
@@ -506,7 +515,7 @@ var XLSX={};function make_xlsx_lib(a){a.version="0.18.5",a.style_version="1.2.0"
                 <select class="dt-m" id="m_requestAt" onchange="dtChanged('requestAt')"></select>
                 <button type="button" class="dt-btn" onclick="bumpMin('f_requestAt',-1)" title="1분 감소">▼</button>
                 <button type="button" class="dt-btn" onclick="bumpMin('f_requestAt',1)" title="1분 증가">▲</button></div></div>
-            <div class="field full"><label>출동 시간 </label>
+            <div class="field full"><label>출동 시간 <span class="req">*</span> <span class="sub">(작업시간 계산 기준)</span></label>
               <input type="hidden" id="f_dispatchAt">
               <div class="dt-wrap" id="w_dispatchAt">
                 <input type="date" class="dt-date" id="d_dispatchAt" onchange="dtChanged('dispatchAt')">
@@ -524,7 +533,7 @@ var XLSX={};function make_xlsx_lib(a){a.version="0.18.5",a.style_version="1.2.0"
                 <select class="dt-m" id="m_arriveAt" onchange="dtChanged('arriveAt')"></select>
                 <button type="button" class="dt-btn" onclick="bumpMin('f_arriveAt',-1)" title="1분 감소">▼</button>
                 <button type="button" class="dt-btn" onclick="bumpMin('f_arriveAt',1)" title="1분 증가">▲</button></div></div>
-            <div class="field full"><label>복귀 시간 </label>
+            <div class="field full"><label>복귀 시간 <span class="req">*</span> <span class="sub">(작업시간 계산 기준)</span></label>
               <input type="hidden" id="f_returnAt">
               <div class="dt-wrap" id="w_returnAt">
                 <input type="date" class="dt-date" id="d_returnAt" onchange="dtChanged('returnAt')">
@@ -619,6 +628,18 @@ var XLSX={};function make_xlsx_lib(a){a.version="0.18.5",a.style_version="1.2.0"
         </div>
         <div class="table-scroll">
           <table class="list">
+            <colgroup>
+              <col style="width:36px"><!-- 체크 -->
+              <col style="width:84px"><!-- 관리번호 -->
+              <col style="width:94px"><!-- 장비군 -->
+              <col style="width:104px"><!-- 기종 (축소) -->
+              <col style="width:76px"><!-- 사업자 -->
+              <col style="width:104px"><!-- 고객명/링 (축소) -->
+              <col><!-- 고장 및 요청 내역 (남는 폭 전부) -->
+              <col style="width:138px"><!-- 출동일시 -->
+              <col style="width:104px"><!-- 지원요원 -->
+              <col style="width:124px"><!-- 작업 -->
+            </colgroup>
             <thead>
             <tr>
               <th class="chkcol"><input type="checkbox" id="chkAll" onclick="toggleAll(this)"></th>
@@ -852,6 +873,7 @@ async function commitNewReports(newReps){ if(!newReps.length) return 0;
 // Excel로 나가는 필수 항목 (비어 있으면 분홍 표시 + 저장 차단)
 const REQUIRED = {mgmtNo:'관리번호(No)', equipmentGroup:'장비군', modelName:'기종명', operator:'사업자',
   customerName:'고객명/링명', siteName:'국소명', requestAt:'고객 요청 일시',
+  dispatchAt:'출동 시간', returnAt:'복귀 시간',   // 작업시간 계산(출동~복귀)에 필수
   issueSummary:'고장 및 요청 내역 요약(■)', handlingSummary:'처리 내역 요약(■)'};
 const SUPPLIER_MAP = {'AS':['원격AS','현장AS'],'BS':['원격 기술지원','현장 기술지원'],'유지보수':['기술지원(원격/현장)'],'문의':['문의','기타']};
 const ALL_SUPPLIERS = ['원격AS','현장AS','원격 기술지원','현장 기술지원','기술지원(원격/현장)','기타','문의'];
@@ -989,6 +1011,10 @@ async function saveReport(){ const d=getForm();
     if(first && first.type==='hidden') first=$('d_'+missing[0]);
     if(first){ first.scrollIntoView({block:'center',behavior:'smooth'}); first.focus(); }
     toast(`필수 항목 ${missing.length}개 누락: ${missing.map(k=>REQUIRED[k]).join(', ')}`); return; }
+  // 작업시간 계산 검증: 복귀 시간은 출동 시간 이후여야 함
+  if(new Date(d.returnAt) <= new Date(d.dispatchAt)){
+    const el=$('d_returnAt'); if(el){ el.scrollIntoView({block:'center',behavior:'smooth'}); el.focus(); }
+    toast('복귀 시간이 출동 시간보다 늦어야 합니다 (작업시간 계산 불가)'); return; }
   const now=new Date().toISOString();
   if(fbReady && COL){   // ---- Firestore ----
     try{
@@ -1059,14 +1085,14 @@ function renderList(resetPage){ if(resetPage) listPage=1; refreshFilters();
   if($('chkAll')) $('chkAll').checked=false; const body=$('listBody'); body.innerHTML='';
   pageRows.forEach(r=>{ const tr=document.createElement('tr'); tr.style.cursor='pointer';
     tr.innerHTML=`<td class="chkcol" onclick="event.stopPropagation()"><input type="checkbox" class="rowChk" value="${r.id}"></td>
-      <td class="row-id">${esc(r.mgmtNo)||'-'}</td>
+      <td class="row-id" title="${escA(r.mgmtNo)}">${esc(r.mgmtNo)||'-'}</td>
       <td><span class="mini-badge">${esc(r.equipmentGroup)||'-'}</span></td>
-      <td>${esc(r.modelName)||'-'}</td>
-      <td>${opCell(r.operator)}</td>
-      <td>${esc(r.customerName)||'-'}</td>
-      <td><span class="sev-dot sev-${sevClass(r)}" title="${esc(r.severity)||'등급 없음'}"></span>${esc(trim(r.issueSummary||r.issueDetail,30))}</td>
-      <td>${esc(fmtDT(r.dispatchAt))||'-'}</td>
-      <td>${staffCell(r)}</td>
+      <td title="${escA(r.modelName)}">${esc(r.modelName)||'-'}</td>
+      <td title="${escA(r.operator)}">${opCell(r.operator)}</td>
+      <td title="${escA(r.customerName)}">${esc(r.customerName)||'-'}</td>
+      <td title="${escA(r.issueSummary||r.issueDetail)}"><span class="sev-dot sev-${sevClass(r)}"></span>${esc(r.issueSummary||r.issueDetail)||'-'}</td>
+      <td title="${escA(fmtDT(r.dispatchAt))}">${esc(fmtDT(r.dispatchAt))||'-'}</td>
+      <td title="${escA(staffCell(r)==='-'?'':((r.supportStaffList&&r.supportStaffList.length)?r.supportStaffList.join(', '):r.supportStaff))}">${staffCell(r)}</td>
       <td class="cell-actions">
         <button class="btn btn-outline btn-sm" onclick="event.stopPropagation();editReport(${r.id})">수정</button>
         <button class="btn btn-danger btn-sm" onclick="event.stopPropagation();deleteReport(${r.id})">삭제</button></td>`;
