@@ -108,7 +108,7 @@
 <div id="toast" class="fixed bottom-24 md:bottom-8 left-1/2 -translate-x-1/2 z-[400] hidden bg-slate-900 text-white text-sm font-black px-5 py-3 rounded-2xl shadow-2xl"></div>
 
 <!-- 확인/알림 창 -->
-<div id="dialog" class="fixed inset-0 bg-slate-900/60 z-[250] hidden flex items-center justify-center backdrop-blur-sm px-4">
+<div id="dialog" class="fixed inset-0 bg-slate-900/60 z-[350] hidden flex items-center justify-center backdrop-blur-sm px-4">
     <div class="bg-white p-7 rounded-3xl shadow-2xl max-w-sm w-full text-center">
         <div id="dialog-icon" class="text-5xl mb-4"></div>
         <p id="dialog-text" class="text-slate-900 font-black mb-4 leading-snug whitespace-pre-wrap"></p>
@@ -245,6 +245,8 @@
             <section id="page-settle" class="page hidden"></section>
             <section id="page-expense" class="page hidden"></section>
             <section id="page-master" class="page hidden"></section>
+            <section id="page-channels" class="page hidden"></section>
+            <section id="page-vendors" class="page hidden"></section>
             <section id="page-stats" class="page hidden"></section>
             <section id="page-settings" class="page hidden"></section>
         </div>
@@ -256,7 +258,7 @@
 <script type="module">
 import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
 import { getAuth, signInWithEmailAndPassword, createUserWithEmailAndPassword, onAuthStateChanged, setPersistence, browserLocalPersistence, signOut } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
-import { initializeFirestore, collection, doc, addDoc, setDoc, updateDoc, deleteDoc, onSnapshot, writeBatch, getDocsFromServer } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+import { initializeFirestore, collection, doc, addDoc, setDoc, updateDoc, deleteDoc, onSnapshot, writeBatch, getDocs, getDocsFromServer } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
 
 // =====================================================================
 // 1. Firebase 설정
@@ -283,7 +285,7 @@ const COLS = {
     products: 'v2_products',       // 제품
     channels: 'v2_channels',       // 판매처
     vendors: 'v2_vendors',         // 구매처
-    categories: 'v2_categories',   // 지출 카테고리
+    categories: 'v2_categories',   // 구매(지출) 카테고리
     moves: 'v2_movements',         // 입출고 (생산·배송·반품·폐기·조정)
     settles: 'v2_settlements',     // 판매 정산서
     expenses: 'v2_expenses'        // 지출
@@ -358,6 +360,17 @@ const HQ = 'HQ';
 const HQ_NAME = '지나레진 창고';
 const locations = () => [{ id: HQ, name: HQ_NAME }, ...S.channels.map(c => ({ id: c.id, name: c.name }))];
 const locName = (id) => id === HQ ? HQ_NAME : (S.channels.find(c => c.id === id)?.name || '(삭제된 판매처)');
+// 제품 카테고리 목록 (제품 순서대로 처음 나온 순)
+const prodCats = () => [...new Set(S.products.map(p => (p.category || '').trim()).filter(Boolean))];
+const catKeys = () => ['all', ...prodCats(), '__none'];
+window.setCat = (fKey, i) => setF(fKey, catKeys()[i]);
+const catSeg = (fKey) => {
+    if (!prodCats().length) return '';
+    const cnt = (k) => k === 'all' ? S.products.length : S.products.filter(p => catMatch(p, k)).length;
+    return `<div class="seg mb-3">${catKeys().map((k, i) => (k === '__none' && !cnt(k)) ? '' :
+        `<button class="${F[fKey] === k ? 'on' : ''}" onclick="setCat('${fKey}', ${i})">${esc(k === 'all' ? '전체' : k === '__none' ? '미분류' : k)} <span class="text-slate-400">${cnt(k)}</span></button>`).join('')}</div>`;
+};
+const catMatch = (p, v) => v === 'all' || (v === '__none' ? !p.category : p.category === v);
 const prodName = (id, fallback = '') => S.products.find(p => p.id === id)?.name || fallback || '(삭제된 제품)';
 
 let STOCK = {};   // key: "제품id|위치id" → 수량
@@ -491,7 +504,9 @@ const PAGES = [
     { id: 'moves', label: '입출고', icon: 'fa-right-left', mobile: true },
     { id: 'settle', label: '판매 정산', icon: 'fa-file-invoice-dollar', mobile: true },
     { id: 'expense', label: '지출', icon: 'fa-receipt' },
-    { id: 'master', label: '기준정보', icon: 'fa-database' },
+    { id: 'master', label: '제품 관리', icon: 'fa-gem' },
+    { id: 'channels', label: '판매처 관리', icon: 'fa-store' },
+    { id: 'vendors', label: '구매처 관리', icon: 'fa-truck-ramp-box' },
     { id: 'stats', label: '통계', icon: 'fa-chart-column' },
     { id: 'settings', label: '설정', icon: 'fa-gear' }
 ];
@@ -513,7 +528,7 @@ window.go = (page) => {
 };
 const renderPage = () => {
     if (!currentUser) return;
-    const fn = { dashboard: renderDashboard, stock: renderStock, moves: renderMoves, settle: renderSettle, expense: renderExpense, master: renderMaster, stats: renderStats, settings: renderSettings }[currentPage];
+    const fn = { dashboard: renderDashboard, stock: renderStock, moves: renderMoves, settle: renderSettle, expense: renderExpense, master: renderMaster, channels: renderChannels, vendors: renderVendors, stats: renderStats, settings: renderSettings }[currentPage];
     try { fn && fn(); } catch (e) { console.error('[화면 오류]', e); }
 };
 
@@ -534,7 +549,7 @@ window.$ = $;
 // =====================================================================
 // 7. 화면 필터 상태
 // =====================================================================
-const F = { dashMonth: thisMonth(), movesMonth: thisMonth(), movesType: 'all', settleMonth: '', settleLoc: 'all', expMonth: thisMonth(), stockAll: false, masterTab: 'products', statsYear: String(new Date().getFullYear()) };
+const F = { dashMonth: thisMonth(), movesMonth: thisMonth(), movesType: 'all', settleMonth: '', settleLoc: 'all', expMonth: thisMonth(), stockAll: false, masterTab: 'products', prodCat: 'all', stockCat: 'all', statsYear: String(new Date().getFullYear()) };
 window.F = F;
 window.setF = (k, v) => { F[k] = v; renderPage(); };
 
@@ -616,7 +631,7 @@ function renderDashboard() {
                         <div class="bg-indigo-50 rounded-2xl p-4"><p class="text-[11px] font-black text-indigo-700">판매처 보유</p><p class="text-2xl font-black text-indigo-700">${num(chQty)}<span class="text-xs ml-0.5">개</span></p></div>
                         <div class="bg-slate-100 rounded-2xl p-4"><p class="text-[11px] font-black text-slate-600">전체 재고</p><p class="text-2xl font-black text-slate-800">${num(hqQty + chQty)}<span class="text-xs ml-0.5">개</span></p></div>
                     </div>
-                    <div class="grid sm:grid-cols-2 gap-3">${chCards || '<p class="text-xs font-bold text-slate-400">기준정보에서 판매처를 등록하세요.</p>'}</div>
+                    <div class="grid sm:grid-cols-2 gap-3">${chCards || '<p class="text-xs font-bold text-slate-400">판매처 관리에서 판매처를 등록하세요.</p>'}</div>
                 </div>
             </div>
             <div class="space-y-4">
@@ -644,7 +659,7 @@ function renderStock() {
         const per = locs.map(l => stockOf(p.id, l.id));
         const chSum = per.slice(1).reduce((a, b) => a + b, 0);
         return { p, per, chSum, total: per[0] + chSum };
-    }).filter(r => F.stockAll || r.per.some(v => v !== 0));
+    }).filter(r => (F.stockAll || r.per.some(v => v !== 0)) && catMatch(r.p, F.stockCat));
     const cell = (v, pid, loc) => `<span class="stock-cell ${v > 0 ? 'bg-blue-50 text-blue-700' : v < 0 ? 'bg-rose-100 text-rose-600' : 'text-slate-300'}" onclick="openStockHistory('${pid}','${loc}')">${v}</span>`;
     const totals = locs.map((l, i) => rows.reduce((a, r) => a + r.per[i], 0));
 
@@ -660,7 +675,8 @@ function renderStock() {
                     <button class="${F.stockAll ? 'on' : ''}" onclick="setF('stockAll', true)">전체 제품</button>
                 </div>
             </div>
-            ${rows.length === 0 ? emptyBox('fa-boxes-stacked', S.products.length ? '재고가 있는 제품이 없습니다. 생산 입고를 등록해보세요.' : '기준정보에서 제품을 먼저 등록하세요.') : `
+            ${catSeg('stockCat')}
+            ${rows.length === 0 ? emptyBox('fa-boxes-stacked', S.products.length ? '재고가 있는 제품이 없습니다. 생산 입고를 등록해보세요.' : '제품 관리에서 제품을 먼저 등록하세요.') : `
             <div class="overflow-x-auto -mx-4 md:mx-0">
             <table class="tbl" id="stock-table">
                 <thead><tr>
@@ -670,10 +686,10 @@ function renderStock() {
                     <th class="num !text-indigo-700 !bg-indigo-50">판매처 합계</th>
                     <th class="num !text-slate-900">총 재고</th>
                 </tr></thead>
-                <tbody>${rows.map(r => `<tr data-search="${esc([r.p.name, r.p.code, r.p.barcode].join(' ').toLowerCase())}">
+                <tbody>${rows.map(r => `<tr data-search="${esc([r.p.name, r.p.code, r.p.barcode, r.p.category].join(' ').toLowerCase())}">
                     <td class="sticky-col"><div class="flex items-center gap-2 min-w-0">
                         ${r.p.imageUrl ? `<img src="${esc(r.p.imageUrl)}" class="w-8 h-8 rounded-lg object-cover border border-slate-100 shrink-0">` : `<div class="w-8 h-8 rounded-lg bg-slate-100 shrink-0"></div>`}
-                        <div class="min-w-0"><p class="truncate max-w-[180px]">${esc(r.p.name)}</p><p class="text-[10px] text-slate-400">${won(r.p.price)}</p></div></div></td>
+                        <div class="min-w-0"><p class="truncate max-w-[180px]">${esc(r.p.name)}</p><p class="text-[10px] text-slate-400">${won(r.p.price)}${r.p.category ? ` · ${esc(r.p.category)}` : ''}</p></div></div></td>
                     <td class="num bg-emerald-50/40">${cell(r.per[0], r.p.id, HQ)}</td>
                     ${r.per.slice(1).map((v, i) => `<td class="num">${cell(v, r.p.id, locs[i + 1].id)}</td>`).join('')}
                     <td class="num bg-indigo-50/40 font-black text-indigo-700">${num(r.chSum)}</td>
@@ -837,7 +853,7 @@ const mfOwnQty = (pid, loc) => !MF.editBatch ? 0 : S.moves.filter(m => (m.batchI
 const mfAvail = (pid) => { const src = mfSource(); return src ? stockOf(pid, src) + mfOwnQty(pid, src) : null; };
 
 window.openMoveForm = (type = 'produce', batchId = null) => {
-    if (!S.products.length) { alertBox('기준정보에서 제품을 먼저 등록하세요.', 'warn'); return; }
+    if (!S.products.length) { alertBox('제품 관리에서 제품을 먼저 등록하세요.', 'warn'); return; }
     if (batchId) {
         const b = moveBatches().find(x => x.id === batchId); if (!b) return;
         MF = { type: b.type, date: b.date, loc: batchLoc(b), lines: b.lines.map(l => ({ productId: l.productId, qty: +l.qty })), memo: b.memo || '', editBatch: batchId, createdAt: b.createdAt };
@@ -867,7 +883,7 @@ window.mfDelLine = (i) => { MF.lines.splice(i, 1); if (!MF.lines.length) MF.line
 
 window.drawMoveForm = drawMoveForm;
 function drawMoveForm() {
-    if (['ship', 'ret'].includes(MF.type) && !S.channels.length) { $('mf').innerHTML = '<p class="text-sm font-black text-rose-500">기준정보에서 판매처를 먼저 등록하세요.</p>'; return; }
+    if (['ship', 'ret'].includes(MF.type) && !S.channels.length) { $('mf').innerHTML = '<p class="text-sm font-black text-rose-500">판매처 관리에서 판매처를 먼저 등록하세요.</p>'; return; }
     const t = MOVE_TYPES[MF.type];
     const locSel = MF.type === 'produce' ? '' : `
         <div><label class="lbl">${MF.type === 'ship' ? '받는 판매처' : MF.type === 'ret' ? '회수할 판매처' : '재고 위치'}</label>
@@ -953,7 +969,7 @@ const sfPopulate = () => {   // 보유 재고가 있는 제품 줄 만들기 (�
 };
 
 window.openSettleForm = (id = null) => {
-    if (!S.products.length) { alertBox('기준정보에서 제품을 먼저 등록하세요.', 'warn'); return; }
+    if (!S.products.length) { alertBox('제품 관리에서 제품을 먼저 등록하세요.', 'warn'); return; }
     const today = localDate();
     if (id) {
         const s = S.settles.find(x => x.id === id); if (!s) return;
@@ -1069,17 +1085,26 @@ window.exCalc = () => { const u = Number($('ex-unit').value) || 0, q = Number($(
 // =====================================================================
 const selectedProducts = new Set();
 let lastCheckedId = null;
-function renderMaster() {
-    const tabs = [['products', '제품', S.products.length], ['channels', '판매처', S.channels.length], ['vendors', '구매처', S.vendors.length], ['categories', '지출 카테고리', S.categories.length]];
-    let body = '';
-    if (F.masterTab === 'products') body = masterProducts();
-    else if (F.masterTab === 'categories') body = masterCategories();
-    else body = masterPartners(F.masterTab);
-    $('page-master').innerHTML = pageHead('기준정보', '제품, 판매처, 구매처 같은 기본 목록을 관리합니다.') +
-        `<div class="seg mb-4 max-w-xl">${tabs.map(([k, l, n]) => `<button class="${F.masterTab === k ? 'on' : ''}" onclick="setF('masterTab','${k}')">${l} <span class="text-slate-400">${n}</span></button>`).join('')}</div>` + body;
-    if (F.masterTab === 'products') attachSortable('prod-tbody', 'products');
-    if (F.masterTab === 'channels' || F.masterTab === 'vendors') attachSortable('partner-grid', F.masterTab);
-    if (F.masterTab === 'categories') attachSortable('cat-list', 'categories');
+function renderMaster() {   // 제품 관리
+    $('page-master').innerHTML = pageHead('제품 관리', `등록된 제품 ${S.products.length}개 · 사진, 바코드, 카테고리, 가격표 인쇄`) + masterProducts();
+    attachSortable('prod-tbody', 'products');
+}
+function renderChannels() {   // 판매처 관리
+    $('page-channels').innerHTML = pageHead('판매처 관리', '제품을 맡겨 판매하는 곳 (위탁 판매처, 온라인몰 등)',
+        `<button onclick="importLegacy(['channels'])" class="btn btn-light"><i class="fas fa-file-import text-amber-500"></i> 예전 버전에서 가져오기</button>
+         <button onclick="openPartnerForm('channels')" class="btn btn-purple"><i class="fas fa-plus"></i> 판매처 등록</button>`) + masterPartners('channels');
+    attachSortable('partner-grid', 'channels');
+}
+function renderVendors() {   // 구매처 관리 + 구매 카테고리
+    $('page-vendors').innerHTML = pageHead('구매처 관리', '재료를 사는 곳과 구매(지출) 카테고리',
+        `<button onclick="importLegacy(['vendors', 'categories'])" class="btn btn-light"><i class="fas fa-file-import text-amber-500"></i> 예전 버전에서 가져오기</button>
+         <button onclick="openPartnerForm('vendors')" class="btn btn-purple"><i class="fas fa-plus"></i> 구매처 등록</button>`) + `
+        <div class="grid xl:grid-cols-3 gap-5">
+            <div class="xl:col-span-2">${masterPartners('vendors')}</div>
+            <div>${masterCategories()}</div>
+        </div>`;
+    attachSortable('partner-grid', 'vendors');
+    attachSortable('cat-list', 'categories');
 }
 const attachSortable = (elId, key) => {
     const el = $(elId); if (!el || typeof Sortable === 'undefined') return;
@@ -1106,14 +1131,17 @@ function masterProducts() {
             </div>
         </div>
         <p class="text-[10px] font-bold text-slate-400 mb-3"><i class="fas fa-info-circle mr-1"></i>체크 후 <b>Shift + 다른 칸 클릭</b>하면 사이가 한꺼번에 선택됩니다. ☰ 아이콘을 끌어 순서를 바꿀 수 있습니다.</p>
+        ${catSeg('prodCat')}
         ${S.products.length ? `<div class="overflow-x-auto"><table class="tbl" id="prod-table">
-            <thead><tr><th class="w-8"></th><th class="w-8"></th><th>사진</th><th>코드 / 바코드</th><th>제품명</th><th class="num">정가</th><th class="num">총 재고</th><th></th></tr></thead>
-            <tbody id="prod-tbody">${S.products.map(p => `<tr data-id="${p.id}" data-search="${esc([p.name, p.code, p.barcode].join(' ').toLowerCase())}" class="${selectedProducts.has(p.id) ? 'bg-purple-50' : ''}">
+            <thead><tr><th class="w-8"></th><th class="w-8"></th><th>사진</th><th>코드 / 바코드</th><th>제품명</th><th>카테고리</th><th class="num">정가</th><th class="num">총 재고</th><th></th></tr></thead>
+            <tbody id="prod-tbody">${S.products.filter(p => catMatch(p, F.prodCat)).map(p => `<tr data-id="${p.id}" data-search="${esc([p.name, p.code, p.barcode, p.category, p.note].join(' ').toLowerCase())}" class="${selectedProducts.has(p.id) ? 'bg-purple-50' : ''}">
                 <td><input type="checkbox" class="prod-check w-4 h-4 accent-purple-600 cursor-pointer" ${selectedProducts.has(p.id) ? 'checked' : ''} onclick="onProdCheck(event,'${p.id}')"></td>
                 <td><i class="fas fa-grip-lines text-slate-300 cursor-grab drag-handle"></i></td>
                 <td>${p.imageUrl ? `<img src="${esc(p.imageUrl)}" class="w-10 h-10 rounded-lg object-cover border border-slate-100">` : `<div class="w-10 h-10 rounded-lg bg-slate-100 flex items-center justify-center text-slate-300"><i class="fas fa-image"></i></div>`}</td>
                 <td class="font-mono text-xs text-slate-500">${esc(p.code || '')}${p.barcode ? `<p class="text-[10px] text-purple-500"><i class="fas fa-barcode"></i> ${esc(p.barcode)}</p>` : ''}</td>
-                <td>${esc(p.name)}</td><td class="num text-blue-600">${won(p.price)}</td><td class="num">${num(stockTotal(p.id))}</td>
+                <td>${esc(p.name)}${p.note ? `<p class="text-[10px] text-slate-400 font-bold"><i class="fas fa-sticky-note mr-0.5"></i>${esc(p.note)}</p>` : ''}</td>
+                <td>${p.category ? `<span class="badge bg-indigo-50 text-indigo-600">${esc(p.category)}</span>` : '<span class="text-[10px] text-slate-300">미분류</span>'}</td>
+                <td class="num text-blue-600">${won(p.price)}</td><td class="num">${num(stockTotal(p.id))}</td>
                 <td class="text-right whitespace-nowrap"><button class="icon-btn" onclick="openProductForm('${p.id}')"><i class="fas fa-pen"></i></button> <button class="icon-btn del" onclick="deleteProduct('${p.id}')"><i class="fas fa-trash-alt"></i></button></td>
             </tr>`).join('')}</tbody></table></div>` : emptyBox('fa-gem', '등록된 제품이 없습니다. [제품 등록]을 눌러 추가하세요.')}
     </div>`;
@@ -1149,7 +1177,7 @@ const uploadToCloudinary = async (file) => {
 };
 
 window.openProductForm = (id = null) => {
-    const p = id ? S.products.find(x => x.id === id) : { code: '', barcode: nextBarcode(), name: '', price: '', imageUrl: '' };
+    const p = id ? S.products.find(x => x.id === id) : { code: '', barcode: nextBarcode(), name: '', price: '', imageUrl: '', category: F.prodCat !== 'all' && F.prodCat !== '__none' ? F.prodCat : '', note: '' };
     if (!p) return;
     openForm(id ? '제품 수정' : '<i class="fas fa-gem text-purple-500 mr-1"></i> 제품 등록', `
         <div class="flex items-center gap-4 bg-slate-50 p-4 rounded-2xl">
@@ -1160,7 +1188,9 @@ window.openProductForm = (id = null) => {
             <div><label class="lbl">제품 코드</label><input id="pf-code" class="inp" value="${esc(p.code || '')}" placeholder="C-001"></div>
             <div><label class="lbl flex justify-between"><span>바코드 (영문/숫자)</span><button type="button" class="text-purple-600" onclick="$('pf-bar').value='${nextBarcode()}'">다음 번호</button></label><input id="pf-bar" class="inp font-mono" value="${esc(p.barcode || '')}"></div>
             <div class="col-span-2"><label class="lbl">제품명 *</label><input id="pf-name" class="inp" value="${esc(p.name || '')}"></div>
-            <div class="col-span-2"><label class="lbl">정가 (원) *</label><input type="number" id="pf-price" class="inp" value="${p.price ?? ''}"></div>
+            <div><label class="lbl">정가 (원) *</label><input type="number" id="pf-price" class="inp" value="${p.price ?? ''}"></div>
+            <div><label class="lbl">카테고리</label><input id="pf-cat" list="dl-pcat" class="inp" value="${esc(p.category || '')}" placeholder="선택 또는 입력"><datalist id="dl-pcat">${prodCats().map(c => `<option value="${esc(c)}">`).join('')}</datalist></div>
+            <div class="col-span-2"><label class="lbl">비고</label><input id="pf-note" class="inp" value="${esc(p.note || '')}" placeholder="예: 26.11.13 입고, 한정판"></div>
         </div>`, {
         onSave: async () => {
             const name = $('pf-name').value.trim(), price = Number($('pf-price').value), barcode = $('pf-bar').value.trim();
@@ -1172,7 +1202,7 @@ window.openProductForm = (id = null) => {
             let imageUrl = p.imageUrl || '';
             const f = $('pf-img').files[0];
             if (f) { showLoading(true); try { imageUrl = await uploadToCloudinary(f); } catch (e) { showLoading(false); alertBox('사진 업로드에 실패했습니다.', 'error'); return false; } showLoading(false); }
-            const data = { code: $('pf-code').value.trim(), barcode, name, price, imageUrl };
+            const data = { code: $('pf-code').value.trim(), barcode, name, price, imageUrl, category: $('pf-cat').value.trim(), note: $('pf-note').value.trim() };
             if (id) await updateDoc(docRef('products', id), data);
             else await addDoc(col('products'), { ...data, order: S.products.length, createdAt: Date.now() });
             toast('제품을 저장했습니다.');
@@ -1188,15 +1218,18 @@ window.deleteProduct = async (id) => {
 // 판매처 / 구매처 (같은 양식)
 function masterPartners(key) {
     const isCh = key === 'channels', list = S[key];
-    return `<div class="flex justify-end mb-3"><button onclick="openPartnerForm('${key}')" class="btn btn-purple"><i class="fas fa-plus"></i> ${isCh ? '판매처' : '구매처'} 등록</button></div>
-        ${list.length ? `<div id="partner-grid" class="grid sm:grid-cols-2 lg:grid-cols-3 gap-3">${list.map(c => {
+    return `${list.length ? `<div id="partner-grid" class="grid sm:grid-cols-2 ${isCh ? 'lg:grid-cols-3' : ''} gap-3">${list.map(c => {
             const qty = isCh ? S.products.reduce((a, p) => a + stockOf(p.id, c.id), 0) : 0;
+            const ss = isCh ? S.settles.filter(s => s.locId === c.id) : [];
+            const sales = ss.reduce((a, s) => a + (+s.salesTotal || 0), 0);
+            const spent = !isCh ? S.expenses.filter(e => e.vendor === c.name).reduce((a, e) => a + (+e.amount || 0), 0) : 0;
             return `<div data-id="${c.id}" class="card p-4">
                 <div class="flex justify-between items-start gap-2">
                     <div class="flex items-center gap-2 min-w-0"><i class="fas fa-grip-lines text-slate-300 cursor-grab drag-handle"></i><p class="font-black text-lg truncate">${esc(c.name)}</p></div>
                     <div class="flex gap-1 shrink-0"><button class="icon-btn" onclick="openPartnerForm('${key}','${c.id}')"><i class="fas fa-pen"></i></button><button class="icon-btn del" onclick="deletePartner('${key}','${c.id}')"><i class="fas fa-trash-alt"></i></button></div>
                 </div>
-                ${isCh ? `<p class="text-xs font-black text-indigo-600 mt-1 ml-6">보유 재고 ${num(qty)}개</p>` : ''}
+                ${isCh ? `<div class="flex flex-wrap gap-1.5 mt-2 ml-6"><span class="badge bg-indigo-50 text-indigo-600">보유 재고 ${num(qty)}개</span><span class="badge bg-blue-50 text-blue-600">누적 판매 ${won(sales)}</span><span class="badge bg-slate-100 text-slate-500">정산 ${ss.length}건</span></div>`
+                       : `<div class="mt-2 ml-6"><span class="badge bg-rose-50 text-rose-500">누적 구매 ${won(spent)}</span></div>`}
                 <div class="text-[11px] font-bold text-slate-500 space-y-0.5 mt-2 ml-6">
                     ${c.contact ? `<p><i class="fas fa-phone w-4 opacity-50"></i>${esc(c.contact)}</p>` : ''}
                     ${c.bizNum ? `<p><i class="fas fa-id-card w-4 opacity-50"></i>${esc(c.bizNum)}</p>` : ''}
@@ -1231,10 +1264,11 @@ window.deletePartner = async (key, id) => {
 };
 
 function masterCategories() {
-    return `<div class="card p-5 max-w-xl">
-        <div class="flex gap-2 mb-4"><input id="cat-new" class="inp" placeholder="새 카테고리 (예: 레진, 몰드, 부자재, 포장재)" onkeydown="if(event.key==='Enter') addCategory()"><button onclick="addCategory()" class="btn btn-purple">추가</button></div>
+    return `<div class="card p-5">
+        <h2 class="font-black mb-3"><i class="fas fa-folder-open text-amber-400 mr-1"></i> 구매 카테고리 <span class="text-slate-400 text-sm">${S.categories.length}</span></h2>
+        <div class="flex gap-2 mb-4"><input id="cat-new" class="inp" placeholder="예: 크리스탈레진, 몰드, 파츠" onkeydown="if(event.key==='Enter') addCategory()"><button onclick="addCategory()" class="btn btn-purple">추가</button></div>
         ${S.categories.length ? `<div id="cat-list" class="space-y-2">${S.categories.map(c => `<div data-id="${c.id}" class="flex items-center justify-between bg-slate-50 rounded-xl px-3 py-2">
-            <span class="font-black text-sm"><i class="fas fa-grip-lines text-slate-300 cursor-grab drag-handle mr-2"></i>${esc(c.name)}</span>
+            <span class="font-black text-sm"><i class="fas fa-grip-lines text-slate-300 cursor-grab drag-handle mr-2"></i>${esc(c.name)} <span class="text-[10px] text-slate-400 font-bold">${S.expenses.filter(e => e.category === c.name).length}건</span></span>
             <span class="flex gap-1"><button class="icon-btn" onclick="renameCategory('${c.id}')"><i class="fas fa-pen"></i></button><button class="icon-btn del" onclick="deleteCategory('${c.id}')"><i class="fas fa-trash-alt"></i></button></span></div>`).join('')}</div>`
         : emptyBox('fa-folder-open', '카테고리가 없습니다. 지출 등록 때 입력하면 자동으로 추가됩니다.')}</div>`;
 }
@@ -1253,6 +1287,41 @@ window.renameCategory = async (id) => {
     await batch.commit(); toast('변경했습니다.');
 };
 window.deleteCategory = async (id) => { if (await confirmBox('카테고리를 삭제할까요?\n(이미 등록된 지출 기록은 그대로 남습니다)', '삭제', true)) { await deleteDoc(docRef('categories', id)); toast('삭제했습니다.'); } };
+
+// =====================================================================
+// 16-1. 예전 버전(1.x)의 판매처 / 구매처 / 카테고리 가져오기
+//   예전 저장 위치 : jina_resin / {계정ID} / channels, vendors, categories
+// =====================================================================
+const LEGACY_NAMES = { channels: '판매처', vendors: '구매처', categories: '구매 카테고리' };
+window.importLegacy = async (keys) => {
+    showLoading(true);
+    const found = {};
+    try {
+        for (const k of keys) {
+            const snap = await getDocs(collection(db, 'jina_resin', currentUser.uid, k));   // 예전 컬렉션 이름 그대로
+            found[k] = snap.docs.map(d => ({ id: d.id, ...d.data() })).filter(x => (x.name || '').trim()).sort(byOrder);
+        }
+    } catch (e) { showLoading(false); alertBox('예전 데이터를 읽지 못했습니다.\n' + (e.code || e.message), 'error'); return; }
+    showLoading(false);
+    const plan = keys.map(k => { const items = found[k]; const fresh = items.filter(x => !S[k].some(y => y.name === x.name.trim())); return { k, items, fresh }; });
+    const total = plan.reduce((a, p) => a + p.items.length, 0);
+    if (!total) { alertBox('예전 버전에 저장된 데이터가 없습니다.\n(예전 사이트를 다른 계정으로 쓰셨다면 직접 등록해 주세요)', 'warn'); return; }
+    const freshCnt = plan.reduce((a, p) => a + p.fresh.length, 0);
+    const summary = plan.map(p => `${LEGACY_NAMES[p.k]} ${p.items.length}개 : ${p.items.map(x => x.name).join(', ')}`).join('\n\n');
+    if (!freshCnt) { alertBox(`예전 데이터를 찾았지만 모두 이미 등록되어 있습니다.\n\n${summary}`); return; }
+    if (!await confirmBox(`예전 버전에서 찾았습니다.\n\n${summary}\n\n새로 ${freshCnt}개를 가져올까요? (같은 이름은 건너뜀)`, '가져오기')) return;
+    showLoading(true);
+    try {
+        const batch = writeBatch(db);
+        plan.forEach(p => p.fresh.forEach((x, i) => {
+            const data = p.k === 'categories' ? { name: x.name.trim() } :
+                { name: x.name.trim(), contact: x.contact || '', bizNum: x.bizNum || '', link: x.link || '', address: x.address || '', memo: x.memo || '' };
+            batch.set(doc(col(p.k)), { ...data, order: S[p.k].length + i, createdAt: Date.now() + i });
+        }));
+        await batch.commit();
+        toast(`${freshCnt}개를 가져왔습니다.`);
+    } catch (e) { alertBox('가져오는 중 오류: ' + (e.code || e.message), 'error'); } finally { showLoading(false); }
+};
 
 // =====================================================================
 // 17. 통계
@@ -1283,6 +1352,10 @@ function renderStats() {
     settles.forEach(s => (s.lines || []).forEach(l => { const b = byProd[l.productId] = byProd[l.productId] || { name: prodName(l.productId, l.productName), qty: 0, sales: 0, locs: new Set() };
         b.qty += +l.qty || 0; b.sales += (+l.qty || 0) * (+l.price || 0); b.locs.add(s.locId); }));
     const prodRows = Object.values(byProd).sort((a, b) => b.sales - a.sales);
+    const byCat = {};
+    settles.forEach(s => (s.lines || []).forEach(l => { const c = S.products.find(p => p.id === l.productId)?.category || '미분류';
+        const b = byCat[c] = byCat[c] || { qty: 0, sales: 0 }; b.qty += +l.qty || 0; b.sales += (+l.qty || 0) * (+l.price || 0); }));
+    const catTotal = Object.values(byCat).reduce((a, b) => a + b.sales, 0) || 1;
 
     const yearOpts = `<option value="all" ${y === 'all' ? 'selected' : ''}>전체 기간</option>` + years.map(v => `<option value="${v}" ${v === y ? 'selected' : ''}>${v}년</option>`).join('');
     $('page-stats').innerHTML = pageHead('통계', '정산서와 지출 기록을 기준으로 계산합니다.', `<select class="inp !w-auto !bg-white" onchange="setF('statsYear', this.value)">${yearOpts}</select>`) + `
@@ -1296,6 +1369,12 @@ function renderStats() {
             </tbody><tfoot><tr class="bg-slate-50 font-black"><td>합계</td><td class="text-xs">${num(mRows.reduce((a, r) => a + r.sales, 0))}</td>
                 ${['qty', 'cost', 'pay', 'sp', 'net'].map(k => `<td class="num font-black">${num(mRows.reduce((a, r) => a + r[k], 0))}</td>`).join('')}</tr></tfoot></table>
         </div>
+        ${Object.keys(byCat).length ? `<div class="card p-5 mb-5"><h2 class="font-black mb-3">카테고리별 판매</h2><div class="grid sm:grid-cols-3 gap-3">
+            ${Object.entries(byCat).sort((a, b) => b[1].sales - a[1].sales).map(([c, b]) => `<div class="bg-slate-50 rounded-2xl p-4">
+                <p class="text-xs font-black text-slate-500">${esc(c)}</p><p class="text-xl font-black text-blue-600">${won(b.sales)}</p>
+                <p class="text-[10px] font-bold text-slate-400 mb-2">${num(b.qty)}개 · ${Math.round(b.sales / catTotal * 100)}%</p>
+                <div class="h-2 bg-white rounded-full overflow-hidden"><div class="h-full bg-gradient-to-r from-pink-400 to-purple-600" style="width:${b.sales / catTotal * 100}%"></div></div></div>`).join('')}
+        </div></div>` : ''}
         <div class="grid lg:grid-cols-2 gap-5">
             <div class="card p-5 overflow-x-auto"><h2 class="font-black mb-3">판매처별</h2>
                 ${Object.keys(byLoc).length ? `<table class="tbl"><thead><tr><th>판매처</th><th class="num">수량</th><th class="num">판매금액</th><th class="num">수수료·비용</th><th class="num">정산금</th><th class="num">비중</th></tr></thead><tbody>
@@ -1312,7 +1391,7 @@ function renderStats() {
 // =====================================================================
 // 18. 설정 (진단 / 백업 / 복원 / 초기화)
 // =====================================================================
-const COL_LABELS = { products: '제품', channels: '판매처', vendors: '구매처', categories: '지출 카테고리', moves: '입출고', settles: '정산서', expenses: '지출' };
+const COL_LABELS = { products: '제품', channels: '판매처', vendors: '구매처', categories: '구매 카테고리', moves: '입출고', settles: '정산서', expenses: '지출' };
 function renderSettings() {
     const row = (k, v) => `<div class="flex justify-between gap-3 py-2 border-b border-slate-50 text-sm"><span class="text-slate-400 font-bold">${k}</span><span class="font-black text-right break-all">${v}</span></div>`;
     $('page-settings').innerHTML = pageHead('설정', '계정 · 백업 · 초기화') + `
@@ -1404,12 +1483,12 @@ window.exportAllExcel = () => {
         const ws = XLSX.utils.aoa_to_sheet(aoa); ws['!cols'] = widths.map(w => ({ wch: w })); XLSX.utils.book_append_sheet(wb, ws, name);
     };
     const locs = locations();
-    sheet('재고현황', ['제품', ...locs.map(l => l.name), '판매처 합계', '총 재고'], S.products.map(p => { const per = locs.map(l => stockOf(p.id, l.id)); const ch = per.slice(1).reduce((a, b) => a + b, 0); return [p.name, ...per, ch, per[0] + ch]; }), [30, ...locs.map(() => 14), 12, 10], locs.map((_, i) => i + 1).concat([locs.length + 1, locs.length + 2]));
+    sheet('재고현황', ['제품', '카테고리', ...locs.map(l => l.name), '판매처 합계', '총 재고'], S.products.map(p => { const per = locs.map(l => stockOf(p.id, l.id)); const ch = per.slice(1).reduce((a, b) => a + b, 0); return [p.name, p.category || '', ...per, ch, per[0] + ch]; }), [30, 16, ...locs.map(() => 14), 12, 10], locs.map((_, i) => i + 2).concat([locs.length + 2, locs.length + 3]));
     sheet('입출고', ['일자', '구분', '출발', '도착', '제품', '수량', '메모'], [...S.moves].sort((a, b) => (a.date || '').localeCompare(b.date || '')).map(m => [m.date, MOVE_TYPES[m.type]?.label, m.from ? locName(m.from) : '', m.to ? locName(m.to) : '', prodName(m.productId, m.productName), +m.qty, m.memo]), [12, 12, 16, 16, 30, 8, 30], [5]);
     const sl = []; [...S.settles].sort((a, b) => (a.date || '').localeCompare(b.date || '')).forEach(s => (s.lines || []).forEach((l, i) => sl.push([s.date, s.locId === HQ ? '직접 판매' : locName(s.locId), `${s.periodStart}~${s.periodEnd}`, prodName(l.productId, l.productName), +l.qty, +l.price, l.qty * l.price, i === 0 ? +s.fee : '', i === 0 ? +s.otherCost : '', i === 0 ? +s.payout : '', i === 0 ? (s.paid ? '입금' : '미입금') : ''])));
     sheet('판매정산', ['정산일', '판매처', '판매기간', '제품', '수량', '단가', '금액', '수수료', '기타비용', '정산금', '입금'], sl, [12, 16, 24, 30, 8, 10, 12, 10, 10, 12, 8], [5, 6, 7, 8, 9]);
     sheet('지출', ['일자', '카테고리', '항목', '구매처', '수량', '단가', '금액', '메모'], [...S.expenses].sort((a, b) => (a.date || '').localeCompare(b.date || '')).map(e => [e.date, e.category, e.name, e.vendor, e.qty, e.unitPrice, e.amount, e.memo]), [12, 14, 30, 16, 8, 10, 12, 30], [5, 6]);
-    sheet('제품', ['순번', '제품코드', '바코드', '제품명', '기본 단가', '이미지 URL'], S.products.map((p, i) => [i + 1, p.code, p.barcode, p.name, +p.price, p.imageUrl]), [6, 14, 14, 30, 12, 50], [4]);
+    sheet('제품', ['순번', '제품코드', '바코드', '제품명', '카테고리', '기본 단가', '비고', '이미지 URL'], S.products.map((p, i) => [i + 1, p.code, p.barcode, p.name, p.category, +p.price, p.note, p.imageUrl]), [6, 14, 14, 30, 16, 12, 20, 50], [5]);
     ['channels', 'vendors'].forEach(k => sheet(k === 'channels' ? '판매처' : '구매처', ['이름', '연락처', '사업자번호', '링크', '주소', '메모'], S[k].map(c => [c.name, c.contact, c.bizNum, c.link, c.address, c.memo]), [20, 16, 14, 30, 30, 30]));
     const out = XLSX.write(wb, { bookType: 'xlsx', type: 'array' });
     download(new Blob([out], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), `planet_jina_전체_${stamp()}.xlsx`);
@@ -1436,18 +1515,18 @@ window.exportProductsExcel = async () => {
         const list = S.products, thumbs = new Array(list.length).fill(null); let next = 0, failed = 0;
         await Promise.all(Array.from({ length: 6 }, async () => { while (next < list.length) { const i = next++; const u = (list[i].imageUrl || '').trim(); if (!u) continue; thumbs[i] = await loadThumb(u); if (!thumbs[i]) failed++; } }));
         const wb = new ExcelJS.Workbook(), ws = wb.addWorksheet('등록제품_목록', { views: [{ state: 'frozen', ySplit: 3 }] });
-        ws.columns = [6, 12, 15, 15, 35, 14, 10, 50].map(w => ({ width: w }));
+        ws.columns = [6, 12, 15, 15, 35, 16, 14, 10, 20, 50].map(w => ({ width: w }));
         const bd = { style: 'thin', color: { argb: 'FFBFBFBF' } }, border = { top: bd, bottom: bd, left: bd, right: bd };
         ws.getCell('A1').value = '💎 planet_jina 제품 목록'; ws.getCell('A1').font = { size: 16, bold: true }; ws.mergeCells('A1:E1');
-        ws.getCell('H1').value = '출력일: ' + localDate(); ws.getCell('H1').alignment = { horizontal: 'right' };
-        const hr = ws.getRow(3); hr.values = ['순번', '사진', '제품코드', '바코드', '제품명', '기본 단가', '총 재고', '이미지 URL']; hr.height = 22;
+        ws.getCell('J1').value = '출력일: ' + localDate(); ws.getCell('J1').alignment = { horizontal: 'right' };
+        const hr = ws.getRow(3); hr.values = ['순번', '사진', '제품코드', '바코드', '제품명', '카테고리', '기본 단가', '총 재고', '비고', '이미지 URL']; hr.height = 22;
         hr.eachCell(c => { c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF1F5F9' } }; c.font = { bold: true }; c.alignment = { horizontal: 'center', vertical: 'middle' }; c.border = border; });
         list.forEach((p, i) => {
             const r = ws.getRow(4 + i);
-            r.values = [i + 1, thumbs[i] ? '' : (p.imageUrl ? '불러오기 실패' : '사진 없음'), p.code || '', p.barcode || '', p.name, +p.price || 0, stockTotal(p.id), p.imageUrl || ''];
+            r.values = [i + 1, thumbs[i] ? '' : (p.imageUrl ? '불러오기 실패' : '사진 없음'), p.code || '', p.barcode || '', p.name, p.category || '', +p.price || 0, stockTotal(p.id), p.note || '', p.imageUrl || ''];
             r.height = 58;
-            r.eachCell({ includeEmpty: true }, (c, n) => { c.border = border; c.alignment = { vertical: 'middle', horizontal: n === 5 || n === 8 ? 'left' : n === 6 ? 'right' : 'center', wrapText: n === 5 }; if (n === 2) c.font = { size: 8, color: { argb: 'FF94A3B8' } }; });
-            r.getCell(6).numFmt = '#,##0"원"';
+            r.eachCell({ includeEmpty: true }, (c, n) => { c.border = border; c.alignment = { vertical: 'middle', horizontal: [5, 9, 10].includes(n) ? 'left' : n === 7 ? 'right' : 'center', wrapText: n === 5 || n === 9 }; if (n === 2) c.font = { size: 8, color: { argb: 'FF94A3B8' } }; });
+            r.getCell(7).numFmt = '#,##0"원"';
             if (thumbs[i]) ws.addImage(wb.addImage({ base64: thumbs[i], extension: 'jpeg' }), { tl: { col: 1.12, row: 3 + i + .06 }, ext: { width: 70, height: 70 }, editAs: 'oneCell' });
         });
         download(new Blob([await wb.xlsx.writeBuffer()], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), `planet_jina_제품목록_${stamp()}.xlsx`);
@@ -1463,14 +1542,28 @@ window.importProductsExcel = (e) => {
         try {
             const wb = XLSX.read(new Uint8Array(ev.target.result), { type: 'array' });
             const ws = wb.Sheets['등록제품_목록'] || wb.Sheets['제품'] || wb.Sheets[wb.SheetNames[0]];
-            let rows = XLSX.utils.sheet_to_json(ws, { range: 2 });
-            if (!rows.length || rows[0]['제품명'] === undefined) rows = XLSX.utils.sheet_to_json(ws);
-            const items = rows.map(r => ({ line: (r.__rowNum__ ?? 0) + 1, name: String(r['제품명'] ?? '').trim(), code: String(r['제품코드'] ?? '').trim(), barcode: String(r['바코드'] ?? '').trim(), hasBar: r['바코드'] !== undefined,
-                price: Number(String(r['기본 단가'] ?? r['정가'] ?? r['단가'] ?? 0).replace(/[^0-9]/g, '')) || 0, imageUrl: String(r['이미지 URL'] ?? '').trim(), hasImg: r['이미지 URL'] !== undefined })).filter(x => x.name);
+            // 열 이름이 달라도 알아보도록 별칭 지정 (예: 상품명 = 제품명, 단가 = 정가, 바코드번호 = 바코드)
+            const ALIAS = { name: ['제품명', '상품명', '품목명', '품명'], price: ['기본 단가', '정가', '단가', '판매가', '가격'], barcode: ['바코드', '바코드번호', '바코드 번호'],
+                code: ['제품코드', '상품코드', '코드'], category: ['카테고리', '분류'], note: ['비고', '메모'], imageUrl: ['이미지 URL', '이미지주소'] };
+            const grid = XLSX.utils.sheet_to_json(ws, { header: 1, raw: true, defval: '' });
+            const norm = (v) => String(v ?? '').replace(/\s/g, '');
+            // 위에서 10줄 안에 '제품명/상품명' 칸이 있는 줄을 머리글로 사용
+            const hIdx = grid.slice(0, 10).findIndex(r => r.some(c => ALIAS.name.map(norm).includes(norm(c))));
+            if (hIdx < 0) { alertBox("'제품명' 또는 '상품명' 열을 찾지 못했습니다.", 'warn'); return; }
+            const head = grid[hIdx].map(norm);
+            const colOf = (k) => head.findIndex(h => ALIAS[k].map(norm).includes(h));
+            const C = Object.fromEntries(Object.keys(ALIAS).map(k => [k, colOf(k)]));
+            const cell = (r, k) => C[k] < 0 ? '' : String(r[C[k]] ?? '').trim();
+            const items = grid.slice(hIdx + 1).map((r, i) => ({
+                line: hIdx + i + 2, name: cell(r, 'name'), code: cell(r, 'code'), barcode: cell(r, 'barcode'), hasBar: C.barcode >= 0,
+                price: Number(cell(r, 'price').replace(/[^0-9]/g, '')) || 0, priceRaw: cell(r, 'price'),
+                imageUrl: cell(r, 'imageUrl'), hasImg: C.imageUrl >= 0, category: cell(r, 'category'), hasCat: C.category >= 0, note: cell(r, 'note'), hasNote: C.note >= 0
+            })).filter(x => x.name && !/^(총\s*계|합\s*계|소\s*계)$/.test(x.name) && (x.priceRaw !== '' || x.barcode));   // '총 계' 같은 합계 줄 제외
             if (!items.length) { alertBox("'제품명' 열을 찾지 못했습니다. 다운로드한 양식을 사용하세요.", 'warn'); return; }
             const dupes = {}; items.forEach(it => (dupes[it.name] = dupes[it.name] || []).push(it.line));
             const dn = Object.entries(dupes).filter(([, l]) => l.length > 1);
             if (dn.length) { alertBox(`엑셀 안에 같은 제품명이 있어 중단했습니다.\n\n${dn.slice(0, 8).map(([n, l]) => `· ${n} (${l.join(', ')}행)`).join('\n')}`, 'warn'); return; }
+            if (!await confirmBox(`엑셀에서 제품 ${items.length}개를 찾았습니다.\n(같은 제품명·바코드는 수정, 나머지는 신규 등록)\n\n반영할까요?`, '반영')) return;
             const exist = [...S.products], used = new Set(), codeCnt = {}; exist.forEach(p => p.code && (codeCnt[p.code] = (codeCnt[p.code] || 0) + 1));
             let added = 0, updated = 0; const notes = [];
             for (const it of items) {
@@ -1479,8 +1572,9 @@ window.importProductsExcel = (e) => {
                 let barOk = it.hasBar && (!it.barcode || isValidBarcode(it.barcode));
                 if (barOk && it.barcode) { const o = exist.find(p => p.barcode === it.barcode); if (o && o !== t) { barOk = false; notes.push(`${it.line}행 바코드 ${it.barcode} 중복 → 제외`); } }
                 const data = { name: it.name, code: it.code, price: it.price }; if (barOk) data.barcode = it.barcode; if (it.hasImg) data.imageUrl = it.imageUrl;
+                if (it.hasCat) data.category = it.category; if (it.hasNote) data.note = it.note;
                 if (t) { used.add(t.id); if (Object.keys(data).some(k => (t[k] ?? '') !== data[k])) { await updateDoc(docRef('products', t.id), data); updated++; } }
-                else { await addDoc(col('products'), { barcode: '', imageUrl: '', ...data, order: exist.length + added, createdAt: Date.now() }); added++; }
+                else { await addDoc(col('products'), { barcode: '', imageUrl: '', category: '', note: '', ...data, order: exist.length + added, createdAt: Date.now() }); added++; }
             }
             alertBox(`제품 엑셀 반영 완료!\n\n신규 등록 ${added}건 / 수정 ${updated}건${notes.length ? '\n\n' + notes.slice(0, 6).join('\n') : ''}`);
         } catch (err) { console.error(err); alertBox('엑셀 처리 중 오류가 발생했습니다.', 'error'); } finally { showLoading(false); }
