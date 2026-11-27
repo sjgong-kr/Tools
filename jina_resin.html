@@ -9,6 +9,8 @@
     <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" rel="stylesheet">
     <!-- 엑셀 고급 스타일링 지원 라이브러리 -->
     <script src="https://cdn.jsdelivr.net/npm/xlsx-js-style@1.2.0/dist/xlsx.min.js"></script>
+    <!-- 제품목록 엑셀에 사진을 넣기 위한 라이브러리 -->
+    <script src="https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js"></script>
     <!-- 드래그 앤 드롭 순서 변경을 위한 SortableJS 라이브러리 -->
     <script src="https://cdn.jsdelivr.net/npm/sortablejs@latest/Sortable.min.js"></script>
     <style>
@@ -201,7 +203,7 @@
                             <div class="grid grid-cols-2 gap-2 mt-1">
                                 <div class="flex items-center gap-1.5 bg-white border border-slate-200 rounded-lg px-2">
                                     <span class="text-[10px] font-black text-slate-400 whitespace-nowrap">맨 아래 줄</span>
-                                    <input type="number" id="print-lb-bottom" step="0.1" value="0" class="w-full py-2 text-sm font-black text-right outline-none" oninput="onPrintOptionChange()">
+                                    <input type="number" id="print-lb-bottom" step="0.1" value="-2" class="w-full py-2 text-sm font-black text-right outline-none" oninput="onPrintOptionChange()">
                                 </div>
                                 <div class="flex items-center gap-1.5 bg-white border border-slate-200 rounded-lg px-2">
                                     <span class="text-[10px] font-black text-slate-400 whitespace-nowrap">맨 오른쪽 칸</span>
@@ -1946,7 +1948,8 @@
         // 이 PC(브라우저)에 인쇄 설정 기억하기 (실패해도 동작에는 문제 없음)
         const PRINT_PREF_KEY = 'jina_print_prefs';
         const loadPrintPrefs = () => { try { return JSON.parse(localStorage.getItem(PRINT_PREF_KEY)) || {}; } catch (e) { return {}; } };
-        const savePrintPrefs = (p) => { try { localStorage.setItem(PRINT_PREF_KEY, JSON.stringify(p)); } catch (e) {} };
+        const PRINT_PREF_VER = 2;   // 설정 구조가 바뀌면 숫자를 올림 (예전 저장값의 '맨 아래 줄 0'을 -2 기본값으로 갱신)
+        const savePrintPrefs = (p) => { try { localStorage.setItem(PRINT_PREF_KEY, JSON.stringify({ ...p, v: PRINT_PREF_VER })); } catch (e) {} };
 
         // 현재 인쇄창에서 선택된 옵션 읽기
         const getPrintOptions = () => ({
@@ -1987,7 +1990,7 @@
             document.getElementById('print-lb-brand').value = pref.brand ?? '지나레진';
             document.getElementById('print-lb-offx').value = pref.offX || 0;
             document.getElementById('print-lb-offy').value = pref.offY || 0;
-            document.getElementById('print-lb-bottom').value = pref.bottomAdj || 0;
+            document.getElementById('print-lb-bottom').value = pref.v === PRINT_PREF_VER ? (pref.bottomAdj ?? -2) : -2;   // 기본값 -2
             document.getElementById('print-lb-right').value = pref.rightAdj || 0;
 
             const container = document.getElementById('print-product-list');
@@ -2212,7 +2215,132 @@
         };
 
         // 🌟 수정: 제품 탭 전용 엑셀 내보내기에 이미지 URL 열 추가
-        window.exportProductsToExcel = () => {
+        // =====================================================================
+        // 📷 제품목록 엑셀 (사진 포함) - ExcelJS 사용
+        //  - 사진은 작은 썸네일(JPG)로 줄여서 셀 안에 넣습니다.
+        //  - 다시 업로드할 수 있도록 '이미지 URL' 열은 그대로 남깁니다.
+        //  - 양식: 1행 제목 / 2행 빈 줄 / 3행 머리글 (기존 업로드 양식과 동일)
+        // =====================================================================
+        const THUMB_PX = 160;   // 엑셀에 넣을 사진 원본 크기(px) - 화면엔 70px로 표시
+
+        // Cloudinary 주소면 서버에서 작게 줄인 사진을 받아옴 (빠르고 파일이 가벼워짐)
+        const thumbUrl = (url) => url.includes('res.cloudinary.com') && url.includes('/upload/')
+            ? url.replace('/upload/', `/upload/w_${THUMB_PX},h_${THUMB_PX},c_fill,f_jpg,q_80/`)
+            : url;
+
+        // 사진 주소 → 정사각형 JPG(base64). 실패하면 null
+        const loadThumbBase64 = (url) => new Promise(resolve => {
+            const img = new Image();
+            img.crossOrigin = 'anonymous';
+            const timer = setTimeout(() => resolve(null), 15000);   // 15초 넘으면 포기
+            img.onload = () => {
+                clearTimeout(timer);
+                try {
+                    const c = document.createElement('canvas');
+                    c.width = c.height = THUMB_PX;
+                    const ctx = c.getContext('2d');
+                    ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, THUMB_PX, THUMB_PX);
+                    const side = Math.min(img.naturalWidth, img.naturalHeight);   // 가운데 정사각형으로 자르기
+                    ctx.drawImage(img, (img.naturalWidth - side) / 2, (img.naturalHeight - side) / 2, side, side, 0, 0, THUMB_PX, THUMB_PX);
+                    resolve(c.toDataURL('image/jpeg', 0.85));
+                } catch (e) { resolve(null); }   // 다른 사이트 사진이라 막힌 경우
+            };
+            img.onerror = () => { clearTimeout(timer); resolve(null); };
+            img.src = thumbUrl(url);
+        });
+
+        window.exportProductsToExcel = async () => {
+            if (allProducts.length === 0) { showModal("내보낼 제품이 없습니다."); return; }
+            if (typeof ExcelJS === 'undefined') {   // 라이브러리를 못 불러온 경우 → 사진 없는 기존 방식
+                exportProductsToExcelBasic();
+                showModal("사진 넣기 기능을 불러오지 못해 사진 없이 다운로드했습니다.\n(인터넷 연결 확인)");
+                return;
+            }
+            const loading = document.getElementById('loading-screen');
+            loading.classList.remove('hidden'); loading.classList.add('flex');
+            try {
+                // 1) 사진 받아오기 (동시에 6개씩)
+                const thumbs = new Array(allProducts.length).fill(null);
+                let next = 0, failed = 0;
+                const worker = async () => {
+                    while (next < allProducts.length) {
+                        const i = next++;
+                        const url = (allProducts[i].imageUrl || '').trim();
+                        if (!url) continue;
+                        thumbs[i] = await loadThumbBase64(url);
+                        if (!thumbs[i]) failed++;
+                    }
+                };
+                await Promise.all(Array.from({ length: 6 }, worker));
+
+                // 2) 엑셀 만들기
+                const wb = new ExcelJS.Workbook();
+                const ws = wb.addWorksheet('등록제품_목록', { views: [{ state: 'frozen', ySplit: 3 }] });
+                ws.columns = [
+                    { key: 'no', width: 6 }, { key: 'photo', width: 12 }, { key: 'code', width: 15 }, { key: 'barcode', width: 15 },
+                    { key: 'name', width: 35 }, { key: 'price', width: 14 }, { key: 'url', width: 50 }
+                ];
+                const border = { style: 'thin', color: { argb: 'FFBFBFBF' } };
+                const borderAll = { top: border, bottom: border, left: border, right: border };
+                const textColor = { color: { argb: 'FF334155' } };
+
+                const now = new Date();
+                const printTime = `출력일시: ${now.getFullYear()}-${String(now.getMonth()+1).padStart(2,'0')}-${String(now.getDate()).padStart(2,'0')} ${String(now.getHours()).padStart(2,'0')}:${String(now.getMinutes()).padStart(2,'0')}`;
+                ws.getCell('A1').value = '💎 planet_jina 제품 목록';
+                ws.getCell('A1').font = { size: 16, bold: true, color: { argb: 'FF0F172A' } };
+                ws.mergeCells('A1:E1');
+                ws.getCell('G1').value = printTime;
+                ws.getCell('G1').font = { italic: true, color: { argb: 'FF64748B' } };
+                ws.getCell('G1').alignment = { horizontal: 'right' };
+                ws.getRow(1).height = 28;
+
+                const header = ws.getRow(3);
+                header.values = ['순번', '사진', '제품코드', '바코드', '제품명', '기본 단가', '이미지 URL'];
+                header.height = 22;
+                header.eachCell(c => {
+                    c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF1F5F9' } };
+                    c.font = { bold: true, size: 11, ...textColor };
+                    c.alignment = { horizontal: 'center', vertical: 'middle' };
+                    c.border = borderAll;
+                });
+
+                allProducts.forEach((p, idx) => {
+                    const r = ws.getRow(4 + idx);
+                    r.values = [idx + 1, thumbs[idx] ? '' : (p.imageUrl ? '불러오기 실패' : '사진 없음'), p.code || '', p.barcode || '', p.name || '', Number(p.price) || 0, p.imageUrl || ''];
+                    r.height = 58;   // 사진이 들어갈 높이 (약 77px)
+                    r.eachCell({ includeEmpty: true }, (c, col) => {
+                        c.border = borderAll;
+                        c.font = col === 2 ? { size: 8, color: { argb: 'FF94A3B8' } } : textColor;
+                        c.alignment = { vertical: 'middle', horizontal: col === 5 || col === 7 ? 'left' : col === 6 ? 'right' : 'center', wrapText: col === 5 };
+                    });
+                    r.getCell(6).numFmt = '#,##0"원"';
+                    if (thumbs[idx]) {
+                        const imgId = wb.addImage({ base64: thumbs[idx], extension: 'jpeg' });
+                        // 사진 칸(B열 = 0부터 세면 1번째 열) 안에 70x70px 로 배치
+                        ws.addImage(imgId, { tl: { col: 1.12, row: 3 + idx + 0.06 }, ext: { width: 70, height: 70 }, editAs: 'oneCell' });
+                    }
+                });
+
+                // 3) 다운로드
+                const buf = await wb.xlsx.writeBuffer();
+                const blob = new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+                const url = URL.createObjectURL(blob);
+                const a = document.createElement('a');
+                a.href = url;
+                a.download = `planet_jina_제품목록_${getLocalDateStr(new Date()).replace(/-/g, '')}.xlsx`;
+                document.body.appendChild(a); a.click(); document.body.removeChild(a);
+                URL.revokeObjectURL(url);
+                if (failed > 0) showModal(`엑셀 다운로드 완료!\n\n사진 ${failed}개는 불러오지 못해 '불러오기 실패'로 표시했습니다.`);
+            } catch (err) {
+                console.error(err);
+                showModal("사진 포함 엑셀을 만드는 중 오류가 발생했습니다.");
+            } finally {
+                loading.classList.add('hidden'); loading.classList.remove('flex');
+            }
+        };
+
+        // 사진 없는 기본 버전 (라이브러리를 못 불러올 때 사용)
+        window.exportProductsToExcelBasic = () => {
             if (allProducts.length === 0) {
                 showModal("내보낼 제품이 없습니다.");
                 return;
