@@ -337,6 +337,7 @@ window.alertBox = alertBox;
 // 공용 입력 폼 창
 let formSaveHandler = null;
 const openForm = (title, bodyHtml, { saveLabel = '저장', onSave, extraButtons = '' } = {}) => {
+    $('form-modal').querySelector('.sm\\:max-w-2xl')?.classList.remove('sm:!max-w-5xl');   // 넓은 창(재고 수정) 설정 초기화
     $('form-title').innerHTML = title;
     $('form-body').innerHTML = bodyHtml;
     $('form-footer').innerHTML = `${extraButtons}<button onclick="closeForm()" class="btn btn-light flex-1 !py-3">취소</button>
@@ -391,7 +392,8 @@ const MOVE_TYPES = {
     ret: { label: '반품 회수', icon: 'fa-undo', color: 'bg-amber-50 text-amber-600', desc: '판매처 → 창고로 돌려받음' },
     dispose: { label: '폐기·파손', icon: 'fa-trash', color: 'bg-rose-50 text-rose-600', desc: '불량·파손으로 재고 차감' },
     adjIn: { label: '재고 조정 +', icon: 'fa-plus', color: 'bg-slate-100 text-slate-600', desc: '실사 결과 재고 늘림' },
-    adjOut: { label: '재고 조정 −', icon: 'fa-minus', color: 'bg-slate-100 text-slate-600', desc: '실사 결과 재고 줄임' }
+    adjOut: { label: '재고 조정 −', icon: 'fa-minus', color: 'bg-slate-100 text-slate-600', desc: '실사 결과 재고 줄임' },
+    set: { label: '재고 직접 수정', icon: 'fa-pen-to-square', color: 'bg-violet-50 text-violet-600', desc: '현재 실제 수량으로 맞춤 (최초 데이터 등)', hidden: true }
 };
 
 // =====================================================================
@@ -568,6 +570,7 @@ const routeText = (b) => {
     if (b.type === 'produce') return `→ ${HQ_NAME}`;
     if (b.type === 'ship') return `${HQ_NAME} → ${locName(b.to)}`;
     if (b.type === 'ret') return `${locName(b.from)} → ${HQ_NAME}`;
+    if (b.type === 'set') return '재고 직접 수정';
     return locName(batchLoc(b));
 };
 const settleQty = (s) => (s.lines || []).reduce((a, l) => a + (+l.qty || 0), 0);
@@ -664,7 +667,9 @@ function renderStock() {
     const totals = locs.map((l, i) => rows.reduce((a, r) => a + r.per[i], 0));
 
     $('page-stock').innerHTML = pageHead('재고 현황', '제품이 지금 어디에 몇 개 있는지 보여줍니다. 숫자를 누르면 해당 위치의 입출고 기록이 나옵니다.',
-        `<button onclick="openMoveForm('produce')" class="btn btn-light"><i class="fas fa-industry text-emerald-500"></i> 생산 입고</button>
+        `<button onclick="exportExcel('stock')" class="btn btn-light text-emerald-600"><i class="fas fa-file-excel"></i> 엑셀</button>
+         <button onclick="openStockEdit()" class="btn btn-light"><i class="fas fa-pen-to-square text-violet-500"></i> 재고 직접 수정</button>
+         <button onclick="openMoveForm('produce')" class="btn btn-light"><i class="fas fa-industry text-emerald-500"></i> 생산 입고</button>
          <button onclick="openMoveForm('ship')" class="btn btn-dark"><i class="fas fa-truck"></i> 판매처 배송</button>`) + `
         <div class="card p-4 md:p-5">
             <div class="flex flex-col sm:flex-row gap-2 mb-4">
@@ -731,10 +736,11 @@ window.openStockHistory = (pid, loc) => {
 // 10. 입출고 화면
 // =====================================================================
 function renderMoves() {
-    const list = moveBatches().filter(b => inMonth(b.date, F.movesMonth) && (F.movesType === 'all' || b.type === F.movesType || (F.movesType === 'etc' && ['dispose', 'adjIn', 'adjOut'].includes(b.type))));
+    const list = moveBatches().filter(b => inMonth(b.date, F.movesMonth) && (F.movesType === 'all' || b.type === F.movesType || (F.movesType === 'etc' && ['dispose', 'adjIn', 'adjOut', 'set'].includes(b.type))));
     const typeSeg = [['all', '전체'], ['produce', '생산'], ['ship', '배송'], ['ret', '반품'], ['etc', '폐기·조정']]
         .map(([k, l]) => `<button class="${F.movesType === k ? 'on' : ''}" onclick="setF('movesType','${k}')">${l}</button>`).join('');
     $('page-moves').innerHTML = pageHead('입출고', '생산 입고 → 판매처 배송 → 반품 회수 흐름을 기록합니다. (판매는 \'판매 정산\'에서)', `
+        <button onclick="exportExcel('moves')" class="btn btn-light text-emerald-600"><i class="fas fa-file-excel"></i> 엑셀</button>
         <button onclick="openMoveForm('produce')" class="btn btn-light"><i class="fas fa-industry text-emerald-500"></i> 생산 입고</button>
         <button onclick="openMoveForm('ship')" class="btn btn-dark"><i class="fas fa-truck"></i> 배송</button>
         <button onclick="openMoveForm('ret')" class="btn btn-light"><i class="fas fa-undo text-amber-500"></i> 반품 회수</button>
@@ -748,11 +754,13 @@ function renderMoves() {
                     <div class="min-w-0">
                         <div class="flex flex-wrap items-center gap-2 mb-1.5"><span class="badge ${t.color}"><i class="fas ${t.icon}"></i>${t.label}</span>
                             <span class="text-xs font-black text-slate-500">${b.date}</span><span class="text-sm font-black text-slate-800">${esc(routeText(b))}</span></div>
-                        <div class="flex flex-wrap gap-1.5">${b.lines.map(l => `<span class="text-xs font-bold bg-slate-50 border border-slate-100 rounded-lg px-2 py-1">${esc(prodName(l.productId, l.productName))} <b class="text-slate-900">×${l.qty}</b></span>`).join('')}</div>
+                        <div class="flex flex-wrap gap-1.5">${b.lines.map(l => `<span class="text-xs font-bold bg-slate-50 border border-slate-100 rounded-lg px-2 py-1">${esc(prodName(l.productId, l.productName))} ${b.type === 'set'
+                            ? `<span class="text-slate-400">@${esc(locName(l.to || l.from))}</span> <b class="${l.to ? 'text-blue-600' : 'text-rose-500'}">${l.to ? '+' : '−'}${l.qty}</b> <span class="text-slate-400">(→ ${l.after ?? ''}개)</span>`
+                            : `<b class="text-slate-900">×${l.qty}</b>`}</span>`).join('')}</div>
                         ${b.memo ? `<p class="text-[11px] font-bold text-slate-400 mt-2"><i class="fas fa-sticky-note mr-1"></i>${esc(b.memo)}</p>` : ''}
                     </div>
                     <div class="text-right shrink-0"><p class="text-lg font-black">${num(total)}<span class="text-xs text-slate-400">개</span></p>
-                        <div class="flex gap-1 mt-1 justify-end"><button class="icon-btn" onclick="openMoveForm('${b.type}','${b.id}')"><i class="fas fa-pen"></i></button><button class="icon-btn del" onclick="deleteBatch('${b.id}')"><i class="fas fa-trash-alt"></i></button></div></div>
+                        <div class="flex gap-1 mt-1 justify-end">${b.type === 'set' ? '' : `<button class="icon-btn" onclick="openMoveForm('${b.type}','${b.id}')"><i class="fas fa-pen"></i></button>`}<button class="icon-btn del" onclick="deleteBatch('${b.id}')"><i class="fas fa-trash-alt"></i></button></div></div>
                 </div></div>`;
         }).join('') : `<div class="card">${emptyBox('fa-right-left', '해당 기간의 입출고 기록이 없습니다.')}</div>`}</div>`;
 }
@@ -768,7 +776,7 @@ function renderSettle() {
     const locOpts = `<option value="all">전체 판매처</option>` + locations().map(l => `<option value="${l.id}" ${F.settleLoc === l.id ? 'selected' : ''}>${esc(l.id === HQ ? '지나레진 직접 판매' : l.name)}</option>`).join('');
 
     $('page-settle').innerHTML = pageHead('판매 정산', '판매처에서 받은 정산 내용을 정산서로 등록하면 해당 판매처 재고가 자동으로 줄어듭니다.',
-        `<button onclick="openSettleForm()" class="btn btn-purple"><i class="fas fa-plus"></i> 새 정산서</button>`) + `
+        `<button onclick="exportExcel('settles')" class="btn btn-light text-emerald-600"><i class="fas fa-file-excel"></i> 엑셀</button> <button onclick="openSettleForm()" class="btn btn-purple"><i class="fas fa-plus"></i> 새 정산서</button>`) + `
         <div class="flex flex-col sm:flex-row gap-2 mb-4">${monthPicker('settle-month', F.settleMonth, "setF('settleMonth', $('settle-month').value)")}
             <select class="inp !w-auto !bg-white" onchange="setF('settleLoc', this.value)">${locOpts}</select></div>
         <div class="grid grid-cols-2 md:grid-cols-5 gap-3 mb-5">
@@ -823,7 +831,7 @@ function renderExpense() {
     const list = S.expenses.filter(e => inMonth(e.date, F.expMonth)).sort((a, b) => (b.date || '').localeCompare(a.date || '') || (b.createdAt || 0) - (a.createdAt || 0));
     const total = list.reduce((a, e) => a + (+e.amount || 0), 0);
     const byCat = {}; list.forEach(e => { const k = e.category || '미지정'; byCat[k] = (byCat[k] || 0) + (+e.amount || 0); });
-    $('page-expense').innerHTML = pageHead('지출', '재료 구매 등 비용을 기록합니다.', `<button onclick="openExpenseForm()" class="btn btn-purple"><i class="fas fa-plus"></i> 지출 등록</button>`) + `
+    $('page-expense').innerHTML = pageHead('지출', '재료 구매 등 비용을 기록합니다.', `<button onclick="exportExcel('expenses')" class="btn btn-light text-emerald-600"><i class="fas fa-file-excel"></i> 엑셀</button> <button onclick="openExpenseForm()" class="btn btn-purple"><i class="fas fa-plus"></i> 지출 등록</button>`) + `
         <div class="flex gap-2 mb-4">${monthPicker('exp-month', F.expMonth, "setF('expMonth', $('exp-month').value)")}</div>
         <div class="grid lg:grid-cols-3 gap-4">
             <div class="card p-5 lg:order-2 h-fit">
@@ -891,7 +899,7 @@ function drawMoveForm() {
             .map(l => `<option value="${l.id}" ${MF.loc === l.id ? 'selected' : ''}>${esc(l.name)}</option>`).join('')}</select></div>`;
     const src = mfSource();
     $('mf').innerHTML = `
-        <div class="seg">${Object.entries(MOVE_TYPES).map(([k, v]) => `<button class="${MF.type === k ? 'on' : ''}" onclick="mfType('${k}')"><i class="fas ${v.icon} mr-1"></i>${v.label}</button>`).join('')}</div>
+        <div class="seg">${Object.entries(MOVE_TYPES).filter(([, v]) => !v.hidden).map(([k, v]) => `<button class="${MF.type === k ? 'on' : ''}" onclick="mfType('${k}')"><i class="fas ${v.icon} mr-1"></i>${v.label}</button>`).join('')}</div>
         <p class="text-xs font-bold text-slate-500 bg-slate-50 rounded-xl px-3 py-2"><i class="fas fa-info-circle mr-1"></i>${t.desc}</p>
         <div class="grid grid-cols-2 gap-3">
             <div><label class="lbl">일자</label><input type="date" class="inp" value="${MF.date}" onchange="MFset('date', this.value)"></div>
@@ -946,6 +954,56 @@ window.deleteBatch = async (batchId) => {
     const batch = writeBatch(db); ms.forEach(m => batch.delete(docRef('moves', m.id))); await batch.commit();
     toast('삭제했습니다.');
 };
+
+// =====================================================================
+// 13-1. 재고 직접 수정 (최초 데이터 생성 / 실사 결과 반영)
+//   표에 '지금 실제 수량'을 입력 → 바뀐 칸만 차이만큼 기록(+/−)
+// =====================================================================
+window.openStockEdit = () => {
+    if (!S.products.length) { alertBox('제품 관리에서 제품을 먼저 등록하세요.', 'warn'); return; }
+    const locs = locations();
+    openForm('<i class="fas fa-pen-to-square text-violet-500 mr-1"></i> 재고 직접 수정', `
+        <p class="text-xs font-bold text-slate-500 bg-violet-50 rounded-xl px-3 py-2"><i class="fas fa-info-circle mr-1"></i>각 칸에 <b>지금 실제로 있는 수량</b>을 입력하세요. 바뀐 칸만 차이만큼 '재고 직접 수정' 기록이 남습니다. (입출고 화면에서 확인·삭제 가능)</p>
+        <div class="grid grid-cols-2 gap-3">
+            <div><label class="lbl">기준 일자</label><input type="date" id="se-date" class="inp" value="${localDate()}"></div>
+            <div><label class="lbl">사유</label><input id="se-memo" class="inp" value="프로그램 최초 데이터 생성"></div>
+        </div>
+        <div class="flex gap-2 items-center">
+            <div class="relative flex-1"><i class="fas fa-search absolute left-3 top-1/2 -translate-y-1/2 text-slate-300 text-xs"></i><input class="inp !pl-8" placeholder="제품명 / 카테고리 검색" oninput="filterRows('se-table', this.value)"></div>
+            <span id="se-count" class="badge bg-slate-100 text-slate-500">변경 0칸</span>
+        </div>
+        <div class="overflow-auto max-h-[52vh] border border-slate-100 rounded-xl">
+        <table class="tbl" id="se-table"><thead class="sticky top-0 z-10"><tr><th class="sticky-col">제품</th>${locs.map(l => `<th class="num ${l.id === HQ ? '!bg-emerald-50 !text-emerald-700' : ''}">${esc(l.name)}</th>`).join('')}</tr></thead><tbody>
+        ${S.products.map(p => `<tr data-search="${esc([p.name, p.category, p.barcode].join(' ').toLowerCase())}"><td class="sticky-col text-xs"><p class="truncate max-w-[170px]">${esc(p.name)}</p><p class="text-[10px] text-slate-400">${esc(p.category || '')}</p></td>
+            ${locs.map(l => { const v = stockOf(p.id, l.id); return `<td class="num"><input type="number" min="0" class="se-inp inp !w-16 !py-1 text-right" data-pid="${p.id}" data-loc="${l.id}" data-cur="${v}" value="${v}" oninput="seMark(this)"></td>`; }).join('')}</tr>`).join('')}
+        </tbody></table></div>`, { saveLabel: '수정 내용 저장', onSave: saveStockEdit });
+    $('form-modal').querySelector('.sm\\:max-w-2xl')?.classList.add('sm:!max-w-5xl');
+};
+window.seMark = (el) => {
+    const ch = el.value !== '' && Number(el.value) !== Number(el.dataset.cur);
+    el.classList.toggle('!bg-violet-100', ch); el.classList.toggle('!border-violet-400', ch);
+    $('se-count').innerText = `변경 ${document.querySelectorAll('.se-inp.\\!bg-violet-100').length}칸`;
+};
+async function saveStockEdit() {
+    const changes = [...document.querySelectorAll('.se-inp')].filter(el => el.value !== '' && Number(el.value) !== Number(el.dataset.cur))
+        .map(el => ({ pid: el.dataset.pid, loc: el.dataset.loc, before: Number(el.dataset.cur), after: Number(el.value) }));
+    if (!changes.length) { alertBox('바뀐 칸이 없습니다.', 'warn'); return false; }
+    if (changes.some(c => c.after < 0)) { alertBox('수량은 0 이상으로 입력하세요.', 'warn'); return false; }
+    const date = $('se-date').value, memo = $('se-memo').value.trim();
+    if (!date) { alertBox('기준 일자를 입력하세요.', 'warn'); return false; }
+    if (!await confirmBox(`${changes.length}칸의 재고를 수정합니다.\n\n${changes.slice(0, 8).map(c => `${prodName(c.pid)} @${locName(c.loc)} : ${c.before} → ${c.after}`).join('\n')}${changes.length > 8 ? `\n...외 ${changes.length - 8}칸` : ''}`, '저장')) return false;
+    const batchId = newId(), createdAt = Date.now();
+    for (let i = 0; i < changes.length; i += 450) {
+        const batch = writeBatch(db);
+        changes.slice(i, i + 450).forEach(c => {
+            const diff = c.after - c.before;
+            batch.set(doc(col('moves')), { type: 'set', date, from: diff < 0 ? c.loc : null, to: diff > 0 ? c.loc : null, productId: c.pid, productName: prodName(c.pid),
+                qty: Math.abs(diff), before: c.before, after: c.after, memo, batchId, createdAt });
+        });
+        await batch.commit();
+    }
+    toast(`재고 ${changes.length}칸을 수정했습니다.`);
+}
 
 // =====================================================================
 // 14. 판매 정산서 폼
@@ -1091,13 +1149,13 @@ function renderMaster() {   // 제품 관리
 }
 function renderChannels() {   // 판매처 관리
     $('page-channels').innerHTML = pageHead('판매처 관리', '제품을 맡겨 판매하는 곳 (위탁 판매처, 온라인몰 등)',
-        `<button onclick="importLegacy(['channels'])" class="btn btn-light"><i class="fas fa-file-import text-amber-500"></i> 예전 버전에서 가져오기</button>
+        `<button onclick="exportExcel('channels')" class="btn btn-light text-emerald-600"><i class="fas fa-file-excel"></i> 엑셀</button> <button onclick="importLegacy(['channels'])" class="btn btn-light"><i class="fas fa-file-import text-amber-500"></i> 예전 버전에서 가져오기</button>
          <button onclick="openPartnerForm('channels')" class="btn btn-purple"><i class="fas fa-plus"></i> 판매처 등록</button>`) + masterPartners('channels');
     attachSortable('partner-grid', 'channels');
 }
 function renderVendors() {   // 구매처 관리 + 구매 카테고리
     $('page-vendors').innerHTML = pageHead('구매처 관리', '재료를 사는 곳과 구매(지출) 카테고리',
-        `<button onclick="importLegacy(['vendors', 'categories'])" class="btn btn-light"><i class="fas fa-file-import text-amber-500"></i> 예전 버전에서 가져오기</button>
+        `<button onclick="exportExcel('vendors')" class="btn btn-light text-emerald-600"><i class="fas fa-file-excel"></i> 엑셀</button> <button onclick="importLegacy(['vendors', 'categories'])" class="btn btn-light"><i class="fas fa-file-import text-amber-500"></i> 예전 버전에서 가져오기</button>
          <button onclick="openPartnerForm('vendors')" class="btn btn-purple"><i class="fas fa-plus"></i> 구매처 등록</button>`) + `
         <div class="grid xl:grid-cols-3 gap-5">
             <div class="xl:col-span-2">${masterPartners('vendors')}</div>
@@ -1326,9 +1384,8 @@ window.importLegacy = async (keys) => {
 // =====================================================================
 // 17. 통계
 // =====================================================================
-function renderStats() {
-    const years = [...new Set([...S.settles.map(s => (s.date || '').slice(0, 4)), ...S.expenses.map(e => (e.date || '').slice(0, 4)), String(new Date().getFullYear())])].filter(Boolean).sort().reverse();
-    const y = F.statsYear;
+// 통계 계산 (화면과 엑셀에서 같이 사용)
+function statsData(y) {
     const inY = (d) => y === 'all' || (d || '').startsWith(y);
     const settles = S.settles.filter(s => inY(s.date)), exps = S.expenses.filter(e => inY(e.date));
 
@@ -1339,7 +1396,6 @@ function renderStats() {
         const sales = ss.reduce((a, s) => a + (+s.salesTotal || 0), 0), pay = ss.reduce((a, s) => a + (+s.payout || 0), 0), sp = es.reduce((a, e) => a + (+e.amount || 0), 0);
         return { m, qty: ss.reduce((a, s) => a + settleQty(s), 0), sales, cost: sales - pay, pay, sp, net: pay - sp };
     });
-    const maxSales = Math.max(1, ...mRows.map(r => r.sales));
 
     // 판매처별
     const byLoc = {};
@@ -1349,7 +1405,7 @@ function renderStats() {
 
     // 제품별
     const byProd = {};
-    settles.forEach(s => (s.lines || []).forEach(l => { const b = byProd[l.productId] = byProd[l.productId] || { name: prodName(l.productId, l.productName), qty: 0, sales: 0, locs: new Set() };
+    settles.forEach(s => (s.lines || []).forEach(l => { const b = byProd[l.productId] = byProd[l.productId] || { pid: l.productId, name: prodName(l.productId, l.productName), qty: 0, sales: 0, locs: new Set() };
         b.qty += +l.qty || 0; b.sales += (+l.qty || 0) * (+l.price || 0); b.locs.add(s.locId); }));
     const prodRows = Object.values(byProd).sort((a, b) => b.sales - a.sales);
     const byCat = {};
@@ -1357,8 +1413,17 @@ function renderStats() {
         const b = byCat[c] = byCat[c] || { qty: 0, sales: 0 }; b.qty += +l.qty || 0; b.sales += (+l.qty || 0) * (+l.price || 0); }));
     const catTotal = Object.values(byCat).reduce((a, b) => a + b.sales, 0) || 1;
 
+    return { settles, exps, mRows, byLoc, totSales, prodRows, byCat, catTotal };
+}
+function renderStats() {
+    const years = [...new Set([...S.settles.map(s => (s.date || '').slice(0, 4)), ...S.expenses.map(e => (e.date || '').slice(0, 4)), String(new Date().getFullYear())])].filter(Boolean).sort().reverse();
+    const y = F.statsYear;
+    const inY = (d) => y === 'all' || (d || '').startsWith(y);
+    const { settles, exps, mRows, byLoc, totSales, prodRows, byCat, catTotal } = statsData(y);
+    const maxSales = Math.max(1, ...mRows.map(r => r.sales));
+
     const yearOpts = `<option value="all" ${y === 'all' ? 'selected' : ''}>전체 기간</option>` + years.map(v => `<option value="${v}" ${v === y ? 'selected' : ''}>${v}년</option>`).join('');
-    $('page-stats').innerHTML = pageHead('통계', '정산서와 지출 기록을 기준으로 계산합니다.', `<select class="inp !w-auto !bg-white" onchange="setF('statsYear', this.value)">${yearOpts}</select>`) + `
+    $('page-stats').innerHTML = pageHead('통계', '정산서와 지출 기록을 기준으로 계산합니다.', `<button onclick="exportExcel('stats')" class="btn btn-light text-emerald-600"><i class="fas fa-file-excel"></i> 엑셀</button> <select class="inp !w-auto !bg-white" onchange="setF('statsYear', this.value)">${yearOpts}</select>`) + `
         <div class="card p-5 mb-5 overflow-x-auto">
             <h2 class="font-black mb-3">월별 현황</h2>
             <table class="tbl"><thead><tr><th>월</th><th class="w-1/3">판매 금액</th><th class="num">판매 수량</th><th class="num">수수료·비용</th><th class="num">정산금</th><th class="num">지출</th><th class="num">순이익</th></tr></thead><tbody>
@@ -1472,26 +1537,89 @@ window.restoreJson = async (e) => {
     } catch (err) { console.error(err); alertBox('복원 중 오류: ' + (err.code || err.message), 'error'); } finally { showLoading(false); }
 };
 
-// 전체 엑셀 (보기·보관용)
+// =====================================================================
+// 18-1. 엑셀 출력 (화면별 + 전체)
+//   필터와 상관없이 모든 데이터를 내보냄 (통계는 선택한 기간 기준)
+// =====================================================================
+const xbd = { style: 'thin', color: { rgb: 'D0D5DD' } }, xborder = { top: xbd, bottom: xbd, left: xbd, right: xbd };
+const XH = { fill: { fgColor: { rgb: 'EEF2FF' } }, font: { bold: true, color: { rgb: '334155' } }, alignment: { horizontal: 'center', vertical: 'center' }, border: xborder };
+const XC = { border: xborder, alignment: { vertical: 'center' } }, XM = { border: xborder, numFmt: '#,##0' };
+const XT = { border: xborder, font: { bold: true }, fill: { fgColor: { rgb: 'F8FAFC' } } }, XTM = { ...XT, numFmt: '#,##0' };
+// 시트 하나 추가 : 머리글 + 데이터 + (선택) 합계 줄
+const xlsSheet = (wb, name, header, rows, widths, moneyCols = [], sumCols = []) => {
+    // 숫자는 숫자 칸(t:'n')으로 저장해야 엑셀에서 합계·정렬이 됩니다
+    const cell = (v, s) => typeof v === 'number' ? { v, t: 'n', s } : { v: v ?? '', t: 's', s };
+    const aoa = [header.map(h => cell(h, XH)), ...rows.map(r => r.map((v, i) => cell(v, moneyCols.includes(i) ? XM : XC)))];
+    if (sumCols.length && rows.length) aoa.push(header.map((_, i) => i === 0 ? cell('합계', XT) : sumCols.includes(i) ? cell(rows.reduce((a, r) => a + (Number(r[i]) || 0), 0), XTM) : cell('', XT)));
+    const ws = XLSX.utils.aoa_to_sheet(aoa);
+    ws['!cols'] = widths.map(w => ({ wch: w }));
+    ws['!autofilter'] = { ref: XLSX.utils.encode_range({ s: { r: 0, c: 0 }, e: { r: Math.max(rows.length, 1), c: header.length - 1 } }) };
+    XLSX.utils.book_append_sheet(wb, ws, name);
+};
+const byDate = (a, b) => (a.date || '').localeCompare(b.date || '') || (a.createdAt || 0) - (b.createdAt || 0);
+const locLabel = (id) => id === HQ ? '지나레진 직접 판매' : locName(id);
+const catOf = (pid) => S.products.find(p => p.id === pid)?.category || '';
+
+const SHEETS = {
+    stock: { label: '재고현황', build: (wb) => {
+        const locs = locations();
+        xlsSheet(wb, '재고현황', ['제품', '카테고리', '바코드', '정가', ...locs.map(l => l.name), '판매처 합계', '총 재고', '재고 금액(정가)'],
+            S.products.map(p => { const per = locs.map(l => stockOf(p.id, l.id)); const ch = per.slice(1).reduce((a, b) => a + b, 0); return [p.name, p.category || '', p.barcode || '', +p.price || 0, ...per, ch, per[0] + ch, (per[0] + ch) * (+p.price || 0)]; }),
+            [30, 16, 14, 10, ...locs.map(() => 13), 12, 10, 14], [3, locs.length + 6], locs.map((_, i) => i + 4).concat([locs.length + 4, locs.length + 5, locs.length + 6]));
+        const rows = []; locs.forEach(l => S.products.forEach(p => { const q = stockOf(p.id, l.id); if (q) rows.push([l.name, p.name, p.category || '', q, +p.price || 0, q * (+p.price || 0)]); }));
+        xlsSheet(wb, '위치별 재고', ['위치', '제품', '카테고리', '수량', '정가', '금액'], rows, [18, 30, 16, 8, 10, 12], [4, 5], [3, 5]);
+    } },
+    moves: { label: '입출고', build: (wb) => xlsSheet(wb, '입출고', ['일자', '구분', '출발', '도착', '제품', '카테고리', '수량', '변경 전', '변경 후', '메모'],
+        [...S.moves].sort(byDate).map(m => [m.date, MOVE_TYPES[m.type]?.label || m.type, m.from ? locName(m.from) : '', m.to ? locName(m.to) : '', prodName(m.productId, m.productName), catOf(m.productId), +m.qty, m.before ?? '', m.after ?? '', m.memo || '']),
+        [12, 14, 16, 16, 30, 16, 8, 9, 9, 30], [], [6]) },
+    settles: { label: '판매정산', build: (wb) => {
+        const list = [...S.settles].sort(byDate);
+        xlsSheet(wb, '정산서', ['정산일', '판매처', '판매기간 시작', '판매기간 끝', '판매수량', '판매금액', '수수료', '기타비용', '기타비용 내용', '정산금', '입금', '입금일', '메모'],
+            list.map(s => [s.date, locLabel(s.locId), s.periodStart || '', s.periodEnd || '', settleQty(s), +s.salesTotal || 0, +s.fee || 0, +s.otherCost || 0, s.otherMemo || '', +s.payout || 0, s.paid ? '입금 완료' : '미입금', s.paidAt || '', s.memo || '']),
+            [12, 18, 13, 13, 9, 12, 10, 10, 18, 12, 10, 12, 24], [5, 6, 7, 9], [4, 5, 6, 7, 9]);
+        const lines = []; list.forEach(s => (s.lines || []).forEach(l => lines.push([s.date, locLabel(s.locId), prodName(l.productId, l.productName), catOf(l.productId), +l.qty, +l.price, l.qty * l.price])));
+        xlsSheet(wb, '제품별 판매내역', ['정산일', '판매처', '제품', '카테고리', '수량', '판매단가', '금액'], lines, [12, 18, 30, 16, 8, 10, 12], [5, 6], [4, 6]);
+    } },
+    expenses: { label: '지출', build: (wb) => xlsSheet(wb, '지출', ['일자', '카테고리', '항목', '구매처', '수량', '단가', '금액', '메모'],
+        [...S.expenses].sort(byDate).map(e => [e.date, e.category || '', e.name, e.vendor || '', +e.qty || 1, +e.unitPrice || 0, +e.amount || 0, e.memo || '']),
+        [12, 14, 30, 16, 8, 10, 12, 30], [5, 6], [6]) },
+    channels: { label: '판매처', build: (wb) => xlsSheet(wb, '판매처', ['순번', '판매처명', '연락처', '사업자번호', '링크', '주소', '메모', '보유 재고', '정산 건수', '누적 판매금액', '누적 정산금'],
+        S.channels.map((c, i) => { const ss = S.settles.filter(s => s.locId === c.id);
+            return [i + 1, c.name, c.contact || '', c.bizNum || '', c.link || '', c.address || '', c.memo || '', S.products.reduce((a, p) => a + stockOf(p.id, c.id), 0), ss.length, ss.reduce((a, s) => a + (+s.salesTotal || 0), 0), ss.reduce((a, s) => a + (+s.payout || 0), 0)]; }),
+        [6, 18, 15, 14, 28, 36, 26, 10, 9, 14, 14], [9, 10], [7, 8, 9, 10]) },
+    vendors: { label: '구매처', build: (wb) => {
+        xlsSheet(wb, '구매처', ['순번', '구매처명', '연락처', '사업자번호', '링크', '주소', '메모', '지출 건수', '누적 구매금액'],
+            S.vendors.map((v, i) => { const es = S.expenses.filter(e => e.vendor === v.name); return [i + 1, v.name, v.contact || '', v.bizNum || '', v.link || '', v.address || '', v.memo || '', es.length, es.reduce((a, e) => a + (+e.amount || 0), 0)]; }),
+            [6, 18, 15, 14, 28, 36, 26, 9, 14], [8], [7, 8]);
+        xlsSheet(wb, '구매 카테고리', ['순번', '카테고리', '지출 건수', '지출 금액'],
+            S.categories.map((c, i) => { const es = S.expenses.filter(e => e.category === c.name); return [i + 1, c.name, es.length, es.reduce((a, e) => a + (+e.amount || 0), 0)]; }),
+            [6, 20, 10, 14], [3], [2, 3]);
+    } },
+    stats: { label: '통계', build: (wb) => {
+        const y = F.statsYear, d = statsData(y), per = y === 'all' ? '전체기간' : y + '년';
+        xlsSheet(wb, `월별(${per})`, ['월', '판매수량', '판매금액', '수수료·비용', '정산금', '지출', '순이익'], d.mRows.map(r => [r.m, r.qty, r.sales, r.cost, r.pay, r.sp, r.net]), [10, 10, 14, 14, 14, 14, 14], [2, 3, 4, 5, 6], [1, 2, 3, 4, 5, 6]);
+        xlsSheet(wb, '판매처별', ['판매처', '정산 건수', '판매수량', '판매금액', '수수료', '기타비용', '정산금', '수수료율(%)', '비중(%)'],
+            Object.entries(d.byLoc).sort((a, b) => b[1].sales - a[1].sales).map(([k, b]) => [locLabel(k), b.n, b.qty, b.sales, b.fee, b.other, b.pay, b.sales ? Math.round((b.fee + b.other) / b.sales * 100) : 0, Math.round(b.sales / d.totSales * 100)]),
+            [18, 9, 9, 14, 12, 12, 14, 11, 9], [3, 4, 5, 6], [1, 2, 3, 4, 5, 6]);
+        xlsSheet(wb, '제품별', ['순위', '제품', '카테고리', '판매수량', '판매금액', '판매처 수'],
+            d.prodRows.map((b, i) => [i + 1, b.name, catOf(b.pid), b.qty, b.sales, b.locs.size]), [6, 30, 16, 9, 14, 9], [4], [3, 4]);
+        xlsSheet(wb, '카테고리별', ['카테고리', '판매수량', '판매금액', '비중(%)'],
+            Object.entries(d.byCat).sort((a, b) => b[1].sales - a[1].sales).map(([c, b]) => [c, b.qty, b.sales, Math.round(b.sales / d.catTotal * 100)]), [18, 10, 14, 9], [2], [1, 2]);
+    } },
+    products: { label: '제품', build: (wb) => xlsSheet(wb, '제품', ['순번', '제품코드', '바코드', '제품명', '카테고리', '기본 단가', '총 재고', '비고', '이미지 URL'],
+        S.products.map((p, i) => [i + 1, p.code || '', p.barcode || '', p.name, p.category || '', +p.price || 0, stockTotal(p.id), p.note || '', p.imageUrl || '']), [6, 12, 14, 30, 16, 11, 9, 20, 50], [5], [6]) }
+};
+const xlsSave = (wb, base) => download(new Blob([XLSX.write(wb, { bookType: 'xlsx', type: 'array' })], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), `planet_jina_${base}_${stamp()}.xlsx`);
+window.exportExcel = (key) => {
+    if (typeof XLSX === 'undefined') { alertBox('엑셀 라이브러리를 불러오지 못했습니다. (인터넷 확인)', 'error'); return; }
+    const wb = XLSX.utils.book_new(); SHEETS[key].build(wb);
+    xlsSave(wb, SHEETS[key].label + (key === 'stats' ? (F.statsYear === 'all' ? '_전체기간' : '_' + F.statsYear) : ''));
+    toast(`${SHEETS[key].label} 엑셀을 다운로드했습니다.`);
+};
 window.exportAllExcel = () => {
     const wb = XLSX.utils.book_new();
-    const bd = { style: 'thin', color: { rgb: 'D0D5DD' } }, border = { top: bd, bottom: bd, left: bd, right: bd };
-    const H = { fill: { fgColor: { rgb: 'F1F5F9' } }, font: { bold: true, color: { rgb: '334155' } }, alignment: { horizontal: 'center' }, border };
-    const C = { border }, M = { border, numFmt: '#,##0' };
-    const sheet = (name, header, rows, widths, moneyCols = []) => {
-        const aoa = [header.map(h => ({ v: h, s: H })), ...rows.map(r => r.map((v, i) => ({ v: v ?? '', s: moneyCols.includes(i) ? M : C })))];
-        const ws = XLSX.utils.aoa_to_sheet(aoa); ws['!cols'] = widths.map(w => ({ wch: w })); XLSX.utils.book_append_sheet(wb, ws, name);
-    };
-    const locs = locations();
-    sheet('재고현황', ['제품', '카테고리', ...locs.map(l => l.name), '판매처 합계', '총 재고'], S.products.map(p => { const per = locs.map(l => stockOf(p.id, l.id)); const ch = per.slice(1).reduce((a, b) => a + b, 0); return [p.name, p.category || '', ...per, ch, per[0] + ch]; }), [30, 16, ...locs.map(() => 14), 12, 10], locs.map((_, i) => i + 2).concat([locs.length + 2, locs.length + 3]));
-    sheet('입출고', ['일자', '구분', '출발', '도착', '제품', '수량', '메모'], [...S.moves].sort((a, b) => (a.date || '').localeCompare(b.date || '')).map(m => [m.date, MOVE_TYPES[m.type]?.label, m.from ? locName(m.from) : '', m.to ? locName(m.to) : '', prodName(m.productId, m.productName), +m.qty, m.memo]), [12, 12, 16, 16, 30, 8, 30], [5]);
-    const sl = []; [...S.settles].sort((a, b) => (a.date || '').localeCompare(b.date || '')).forEach(s => (s.lines || []).forEach((l, i) => sl.push([s.date, s.locId === HQ ? '직접 판매' : locName(s.locId), `${s.periodStart}~${s.periodEnd}`, prodName(l.productId, l.productName), +l.qty, +l.price, l.qty * l.price, i === 0 ? +s.fee : '', i === 0 ? +s.otherCost : '', i === 0 ? +s.payout : '', i === 0 ? (s.paid ? '입금' : '미입금') : ''])));
-    sheet('판매정산', ['정산일', '판매처', '판매기간', '제품', '수량', '단가', '금액', '수수료', '기타비용', '정산금', '입금'], sl, [12, 16, 24, 30, 8, 10, 12, 10, 10, 12, 8], [5, 6, 7, 8, 9]);
-    sheet('지출', ['일자', '카테고리', '항목', '구매처', '수량', '단가', '금액', '메모'], [...S.expenses].sort((a, b) => (a.date || '').localeCompare(b.date || '')).map(e => [e.date, e.category, e.name, e.vendor, e.qty, e.unitPrice, e.amount, e.memo]), [12, 14, 30, 16, 8, 10, 12, 30], [5, 6]);
-    sheet('제품', ['순번', '제품코드', '바코드', '제품명', '카테고리', '기본 단가', '비고', '이미지 URL'], S.products.map((p, i) => [i + 1, p.code, p.barcode, p.name, p.category, +p.price, p.note, p.imageUrl]), [6, 14, 14, 30, 16, 12, 20, 50], [5]);
-    ['channels', 'vendors'].forEach(k => sheet(k === 'channels' ? '판매처' : '구매처', ['이름', '연락처', '사업자번호', '링크', '주소', '메모'], S[k].map(c => [c.name, c.contact, c.bizNum, c.link, c.address, c.memo]), [20, 16, 14, 30, 30, 30]));
-    const out = XLSX.write(wb, { bookType: 'xlsx', type: 'array' });
-    download(new Blob([out], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), `planet_jina_전체_${stamp()}.xlsx`);
+    ['stock', 'moves', 'settles', 'expenses', 'products', 'channels', 'vendors'].forEach(k => SHEETS[k].build(wb));
+    xlsSave(wb, '전체');
 };
 
 // =====================================================================
