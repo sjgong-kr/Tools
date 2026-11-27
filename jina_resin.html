@@ -49,7 +49,9 @@
         table.tbl th { background: #f8fafc; color: #64748b; font-size: 11px; font-weight: 800; padding: .6rem .7rem; text-align: left; border-bottom: 1px solid #eef0f5; white-space: nowrap; }
         table.tbl td { padding: .6rem .7rem; border-bottom: 1px solid #f1f5f9; font-weight: 700; color: #334155; }
         table.tbl tr:hover td { background: #fafaff; }
-        .num { text-align: right; font-variant-numeric: tabular-nums; }
+        .num { text-align: center; font-variant-numeric: tabular-nums; }
+        table.tbl th.num, table.tbl td.num { text-align: center; }   /* 제목과 숫자를 같은 위치(가운데)에 맞춤 */
+        table.tbl td.num input { margin: 0 auto; }
         .sticky-col { position: sticky; left: 0; background: #fff; z-index: 1; }
         table.tbl th.sticky-col { background: #f8fafc; z-index: 2; }
         .stock-cell { cursor: pointer; border-radius: 8px; padding: 2px 8px; display: inline-block; min-width: 34px; text-align: center; }
@@ -915,7 +917,7 @@ function drawMoveForm() {
                     <select class="inp flex-1 min-w-0" onchange="mfSetLine(${i},'productId',this.value,true)">
                         <option value="">제품 선택</option>${S.products.map(p => `<option value="${p.id}" ${l.productId === p.id ? 'selected' : ''}>${esc(p.name)}${src ? ` (보유 ${mfAvail(p.id)})` : ''}</option>`).join('')}
                     </select>
-                    <input type="number" min="1" class="inp !w-20 text-right ${over ? '!border-rose-400 !text-rose-600' : ''}" value="${l.qty}" oninput="mfSetLine(${i},'qty',Number(this.value)||0)">
+                    <input type="number" min="1" class="inp !w-24 text-center ${over ? '!border-rose-400 !text-rose-600' : ''}" value="${l.qty}" oninput="mfSetLine(${i},'qty',Number(this.value)||0)">
                     <span class="text-[10px] font-black w-14 text-right ${over ? 'text-rose-500' : 'text-slate-400'}">${av !== null ? `보유 ${av}` : ''}</span>
                     <button class="icon-btn del shrink-0" onclick="mfDelLine(${i})"><i class="fas fa-times"></i></button>
                 </div>`; }).join('')}</div>
@@ -973,9 +975,9 @@ window.openStockEdit = () => {
             <span id="se-count" class="badge bg-slate-100 text-slate-500">변경 0칸</span>
         </div>
         <div class="overflow-auto max-h-[52vh] border border-slate-100 rounded-xl">
-        <table class="tbl" id="se-table"><thead class="sticky top-0 z-10"><tr><th class="sticky-col">제품</th>${locs.map(l => `<th class="num ${l.id === HQ ? '!bg-emerald-50 !text-emerald-700' : ''}">${esc(l.name)}</th>`).join('')}</tr></thead><tbody>
+        <table class="tbl" id="se-table"><thead class="sticky top-0 z-10"><tr><th class="sticky-col">제품</th>${locs.map(l => `<th class="num min-w-[130px] ${l.id === HQ ? '!bg-emerald-50 !text-emerald-700' : ''}">${esc(l.name)}</th>`).join('')}</tr></thead><tbody>
         ${S.products.map(p => `<tr data-search="${esc([p.name, p.category, p.barcode].join(' ').toLowerCase())}"><td class="sticky-col text-xs"><p class="truncate max-w-[170px]">${esc(p.name)}</p><p class="text-[10px] text-slate-400">${esc(p.category || '')}</p></td>
-            ${locs.map(l => { const v = stockOf(p.id, l.id); return `<td class="num"><input type="number" min="0" class="se-inp inp !w-16 !py-1 text-right" data-pid="${p.id}" data-loc="${l.id}" data-cur="${v}" value="${v}" oninput="seMark(this)"></td>`; }).join('')}</tr>`).join('')}
+            ${locs.map(l => { const v = stockOf(p.id, l.id); return `<td class="num"><input type="number" min="0" class="se-inp inp !w-28 !py-1.5 !text-base text-center" data-pid="${p.id}" data-loc="${l.id}" data-cur="${v}" value="${v}" oninput="seMark(this)"></td>`; }).join('')}</tr>`).join('')}
         </tbody></table></div>`, { saveLabel: '수정 내용 저장', onSave: saveStockEdit });
     $('form-modal').querySelector('.sm\\:max-w-2xl')?.classList.add('sm:!max-w-5xl');
 };
@@ -1061,8 +1063,8 @@ function drawSettleForm() {
                 ${SF.lines.map((l, i) => { const av = sfAvail(l.productId); return `<tr>
                     <td class="text-xs">${esc(prodName(l.productId, l.productName))}</td>
                     <td class="num text-xs text-slate-400">${av}</td>
-                    <td class="num"><input type="number" min="0" value="${l.qty}" oninput="sfLine(${i},'qty',this.value)" class="inp !w-16 !py-1.5 text-right ${l.qty > av ? '!border-rose-400' : ''}"></td>
-                    <td class="num"><input type="number" min="0" value="${l.price}" oninput="sfLine(${i},'price',this.value)" class="inp !w-24 !py-1.5 text-right"></td>
+                    <td class="num"><input type="number" min="0" value="${l.qty}" oninput="sfLine(${i},'qty',this.value)" class="inp !w-20 !py-1.5 text-center ${l.qty > av ? '!border-rose-400' : ''}"></td>
+                    <td class="num"><input type="number" min="0" value="${l.price}" oninput="sfLine(${i},'price',this.value)" class="inp !w-28 !py-1.5 text-center"></td>
                     <td class="num text-xs font-black" id="sf-amt-${i}">${num(l.qty * l.price)}</td></tr>`; }).join('')}
                 </tbody></table></div>` : `<p class="text-xs font-bold text-slate-400 bg-slate-50 rounded-xl p-4 text-center">이 판매처에 보유 재고가 없습니다. 아래에서 제품을 추가하거나, 먼저 '배송'을 등록하세요.</p>`}
             ${others.length ? `<select class="inp mt-2 !border-dashed" onchange="sfAddProduct(this.value)"><option value="">+ 다른 제품 추가</option>${others.map(p => `<option value="${p.id}">${esc(p.name)}</option>`).join('')}</select>` : ''}
