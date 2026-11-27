@@ -30,27 +30,47 @@
             animation: fadeInTab 0.3s ease-out forwards;
         }
 
-        /* 인쇄 화면(Print) 최적화 */
+        /* ===== 가격표 공통 스타일 (미리보기 화면 + 실제 인쇄 공용) ===== */
+        /* 용지 1장 = .label-sheet 1개 */
+        .label-sheet { background: #fff; position: relative; box-sizing: border-box; overflow: hidden; color: #000; }
+        .label-sheet.a4 { width: 194mm; height: 280mm; }          /* A4(210x297) - 여백 8mm */
+        .label-sheet.lb3100 { width: 210mm; height: 296mm; }      /* A4 전체를 그대로 사용 (여백 0) */
+
+        /* [일반 A4] 3 x 7 = 21칸 */
+        .a4-grid { display: grid; grid-template-columns: repeat(3, 1fr); grid-auto-rows: 36mm; gap: 3mm; width: 100%; }
+        .price-tag {
+            border: 1.5px dashed #94A3B8; border-radius: 12px; padding: 2.5mm; text-align: center;
+            display: flex; flex-direction: column; justify-content: center; align-items: center;
+            box-sizing: border-box; overflow: hidden;
+        }
+
+        /* [폼텍 LB-3100] 5 x 13 = 65칸, 한 칸 38.1 x 21.2mm (위치는 JS에서 mm 단위로 지정) */
+        .lb-label {
+            position: absolute; width: 38.1mm; height: 21.2mm; box-sizing: border-box; padding: 1.2mm 1.6mm;
+            display: flex; flex-direction: column; align-items: center; justify-content: center;
+            text-align: center; overflow: hidden; font-family: 'Pretendard', sans-serif;
+        }
+        .lb-label .lb-top { font-size: 6.5pt; line-height: 1.2; white-space: nowrap; }
+        .lb-label .lb-name { font-weight: 700; line-height: 1.2; white-space: nowrap; overflow: hidden; max-width: 100%; }
+        .lb-label .lb-price { font-weight: 900; line-height: 1.2; font-size: 10pt; margin-top: 0.5mm; }
+        .lb-label .lb-bar { width: 100%; height: 7mm; margin-top: 0.5mm; }
+        .barcode-svg { width: 100%; height: 100%; display: block; }
+        .lb-label .lb-code { font-size: 6pt; font-weight: 800; line-height: 1; margin-top: 0.3mm; letter-spacing: 0.3px; }
+        .lb-guide { outline: 0.25mm dashed #cbd5e1; outline-offset: -0.25mm; }   /* 미리보기에서만 칸 테두리 표시 */
+        #preview-content .label-sheet { box-shadow: 0 6px 24px rgba(15,23,42,.18); margin: 0 auto 20px; }
+
+        /* 인쇄 화면(Print) 최적화 : 가격표 영역만 인쇄 */
         @media print {
             body { background-color: white !important; margin: 0; padding: 0; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
-            body * { visibility: hidden; } 
-            #print-area, #print-area * { visibility: visible; } 
-            #print-area { position: absolute; left: 0; top: 0; width: 100%; padding: 0; }
-            
-            @page { size: A4; margin: 8mm; }
-            
-            .print-grid { display: grid; grid-template-columns: repeat(3, 1fr); grid-auto-rows: 36mm; gap: 3mm; width: 100%; }
-            
-            .price-tag {
-                border: 1.5px dashed #94A3B8; 
-                border-radius: 12px; 
-                padding: 3mm; 
-                text-align: center;
-                display: flex; flex-direction: column; justify-content: center; align-items: center;
-                break-inside: avoid; page-break-inside: avoid; box-sizing: border-box;
-            }
+            body > *:not(#print-area) { display: none !important; }
+            #print-area { display: block !important; }
+            .label-sheet { break-after: page; page-break-after: always; }
+            .label-sheet:last-child { break-after: auto; page-break-after: auto; }
+            .lb-guide { outline: none !important; }
         }
     </style>
+    <!-- 용지 종류에 따라 JS가 이 안의 @page 여백을 바꿔 줍니다 -->
+    <style id="page-style">@page { size: A4; margin: 8mm; }</style>
 </head>
 <body class="text-slate-800 antialiased overflow-y-scroll">
 
@@ -118,36 +138,106 @@
 
     <!-- 다중 가격표 인쇄 모달 -->
     <div id="print-modal" class="fixed inset-0 bg-slate-900/60 z-[160] hidden flex items-center justify-center backdrop-blur-sm px-4 font-semibold">
-        <div class="bg-white p-6 sm:p-8 rounded-3xl shadow-2xl max-w-md w-full max-h-[90vh] flex flex-col">
+        <div class="bg-white p-6 sm:p-8 rounded-3xl shadow-2xl max-w-lg w-full max-h-[92vh] flex flex-col">
             <h2 class="text-xl font-black mb-5 text-slate-900 flex items-center gap-2 shrink-0">
                 <i class="fas fa-print text-emerald-500"></i> 제품 가격표 일괄 인쇄
             </h2>
-            <div class="space-y-4 overflow-y-auto flex-1 hide-scrollbar pr-2 pb-2">
-                
-                <div class="space-y-1 bg-slate-50 p-4 rounded-xl border border-slate-100">
-                    <label class="text-[11px] font-black text-slate-500"><i class="fas fa-image mr-1"></i> 로고 이미지 첨부 (선택)</label>
-                    <input type="file" id="print-logo-upload" accept="image/*" class="w-full text-xs bg-white p-2 rounded-lg border border-slate-200 focus:outline-none">
-                    <p class="text-[9px] text-slate-400 mt-1">파일을 첨부하면 planet_jina 텍스트 왼쪽에 들어갑니다.</p>
+            <div class="space-y-4 overflow-y-auto flex-1 hide-scrollbar pr-1 pb-2">
+
+                <!-- ① 용지 선택 -->
+                <div class="bg-slate-50 p-4 rounded-xl border border-slate-100">
+                    <p class="text-[11px] font-black text-slate-500 mb-2"><i class="fas fa-file mr-1"></i> ① 용지 선택</p>
+                    <div class="grid grid-cols-2 gap-2">
+                        <label class="cursor-pointer bg-white border-2 border-slate-200 rounded-xl p-3 has-[:checked]:border-emerald-500 has-[:checked]:bg-emerald-50 transition-all">
+                            <input type="radio" name="print-paper" value="a4" class="hidden" onchange="onPrintOptionChange()" checked>
+                            <p class="text-sm font-black text-slate-800">일반 A4</p>
+                            <p class="text-[10px] font-bold text-slate-400">3 x 7 = 21칸 / 점선 재단</p>
+                        </label>
+                        <label class="cursor-pointer bg-white border-2 border-slate-200 rounded-xl p-3 has-[:checked]:border-emerald-500 has-[:checked]:bg-emerald-50 transition-all">
+                            <input type="radio" name="print-paper" value="lb3100" class="hidden" onchange="onPrintOptionChange()">
+                            <p class="text-sm font-black text-slate-800">폼텍 LB-3100</p>
+                            <p class="text-[10px] font-bold text-slate-400">5 x 13 = 65칸 / 38.1x21.2mm</p>
+                        </label>
+                    </div>
                 </div>
 
+                <!-- ② 인쇄 옵션 -->
+                <div class="bg-slate-50 p-4 rounded-xl border border-slate-100 space-y-3">
+                    <p class="text-[11px] font-black text-slate-500"><i class="fas fa-sliders-h mr-1"></i> ② 인쇄 옵션</p>
+                    <label class="flex items-center gap-2 bg-white p-3 rounded-lg border border-slate-200 cursor-pointer">
+                        <input type="checkbox" id="print-barcode" class="w-4 h-4 accent-emerald-500" onchange="onPrintOptionChange()">
+                        <span class="text-sm font-black text-slate-800"><i class="fas fa-barcode mr-1"></i> 바코드 포함 (Code 128)</span>
+                    </label>
+
+                    <!-- A4 전용: 로고 -->
+                    <div id="print-opt-a4" class="space-y-1">
+                        <label class="text-[11px] font-black text-slate-500"><i class="fas fa-image mr-1"></i> 로고 이미지 첨부 (선택)</label>
+                        <input type="file" id="print-logo-upload" accept="image/*" class="w-full text-xs bg-white p-2 rounded-lg border border-slate-200 focus:outline-none">
+                        <p class="text-[9px] text-slate-400 mt-1">파일을 첨부하면 planet_jina 텍스트 왼쪽에 들어갑니다.</p>
+                    </div>
+
+                    <!-- LB-3100 전용: 브랜드명 + 위치 보정 -->
+                    <div id="print-opt-lb" class="hidden space-y-3">
+                        <div class="space-y-1">
+                            <label class="text-[11px] font-black text-slate-500">라벨 상단 브랜드명</label>
+                            <input type="text" id="print-lb-brand" value="지나레진" class="w-full bg-white border border-slate-200 rounded-lg px-3 py-2 text-sm font-bold outline-none focus:ring-2 focus:ring-emerald-400" oninput="onPrintOptionChange()">
+                        </div>
+                        <div>
+                            <label class="text-[11px] font-black text-slate-500">위치 미세조정 (mm, 프린터별 밀림 보정)</label>
+                            <div class="grid grid-cols-2 gap-2 mt-1">
+                                <div class="flex items-center gap-1.5 bg-white border border-slate-200 rounded-lg px-2">
+                                    <span class="text-[10px] font-black text-slate-400 whitespace-nowrap">← → 가로</span>
+                                    <input type="number" id="print-lb-offx" step="0.1" value="0" class="w-full py-2 text-sm font-black text-right outline-none" oninput="onPrintOptionChange()">
+                                </div>
+                                <div class="flex items-center gap-1.5 bg-white border border-slate-200 rounded-lg px-2">
+                                    <span class="text-[10px] font-black text-slate-400 whitespace-nowrap">↑ ↓ 세로</span>
+                                    <input type="number" id="print-lb-offy" step="0.1" value="0" class="w-full py-2 text-sm font-black text-right outline-none" oninput="onPrintOptionChange()">
+                                </div>
+                            </div>
+                            <p class="text-[9px] text-slate-400 mt-1">+ 값: 오른쪽 / 아래로 이동, - 값: 왼쪽 / 위로 이동. 입력값은 이 PC에 기억됩니다.</p>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- ③ 제품별 가격/수량 -->
                 <div class="bg-slate-50 p-4 rounded-xl border border-slate-100 flex flex-col">
                     <div class="flex justify-between items-center mb-3">
-                        <span class="text-xs font-black text-slate-700">인쇄할 제품별 수량 입력</span>
+                        <span class="text-[11px] font-black text-slate-500"><i class="fas fa-list-ol mr-1"></i> ③ 제품별 인쇄 가격 / 수량</span>
                         <span id="print-total-qty" class="text-[10px] font-bold text-emerald-600 bg-emerald-50 px-2 py-1 rounded border border-emerald-100">총 0개</span>
                     </div>
-                    <div id="print-product-list" class="space-y-2 max-h-[30vh] overflow-y-auto hide-scrollbar">
+                    <p class="text-[9px] text-slate-400 mb-2 font-bold">인쇄가를 바꾸면 이번 인쇄에만 적용되고, 제품의 정가는 그대로 유지됩니다.</p>
+                    <div id="print-product-list" class="space-y-2 max-h-[34vh] overflow-y-auto hide-scrollbar">
                         <!-- JS로 제품 리스트 렌더링 -->
                     </div>
                 </div>
-                <p class="text-[10px] text-slate-400 text-center font-bold"><i class="fas fa-info-circle"></i> A4 1장에 최대 21개(3x7)가 가장 알맞게 들어갑니다.</p>
             </div>
-            
+
             <div class="flex gap-2 pt-3 shrink-0 mt-4 border-t border-slate-100">
                 <button type="button" onclick="closePrintModal()" class="flex-1 bg-slate-100 hover:bg-slate-200 text-slate-500 text-sm font-black py-3 rounded-xl transition-all">취소</button>
+                <button type="button" onclick="openPrintPreview()" class="flex-1 bg-slate-800 hover:bg-slate-900 text-white text-sm font-black py-3 rounded-xl transition-all shadow-xl active:scale-95 flex items-center justify-center gap-2">
+                    <i class="fas fa-eye"></i> 미리보기
+                </button>
                 <button type="button" onclick="executePrint()" class="flex-1 bg-emerald-500 hover:bg-emerald-600 text-white text-sm font-black py-3 rounded-xl transition-all shadow-xl active:scale-95 flex items-center justify-center gap-2">
                     <i class="fas fa-print"></i> 인쇄 시작
                 </button>
             </div>
+        </div>
+    </div>
+
+    <!-- 인쇄 미리보기 창 -->
+    <div id="preview-modal" class="fixed inset-0 bg-slate-900/80 z-[170] hidden flex-col backdrop-blur-sm">
+        <div class="flex items-center justify-between gap-3 bg-white px-5 py-3 shadow-lg shrink-0">
+            <div class="min-w-0">
+                <p class="text-base font-black text-slate-900"><i class="fas fa-eye text-emerald-500 mr-1"></i> 인쇄 미리보기</p>
+                <p id="preview-info" class="text-[11px] font-bold text-slate-400 truncate"></p>
+            </div>
+            <div class="flex gap-2 shrink-0">
+                <button onclick="closePrintPreview()" class="bg-slate-100 hover:bg-slate-200 text-slate-600 text-sm font-black px-4 py-2 rounded-xl">닫기</button>
+                <button onclick="closePrintPreview(); executePrint();" class="bg-emerald-500 hover:bg-emerald-600 text-white text-sm font-black px-4 py-2 rounded-xl shadow-md flex items-center gap-1.5"><i class="fas fa-print"></i> 인쇄</button>
+            </div>
+        </div>
+        <div class="flex-1 overflow-auto p-6">
+            <div id="preview-content"></div>
         </div>
     </div>
 
@@ -412,6 +502,13 @@
                                 </div>
                             </div>
                             <input type="text" id="prod-code" placeholder="제품 코드 (C-001)" required class="w-full bg-slate-50 border-none rounded-xl px-4 py-3 text-sm font-black outline-none ring-2 ring-slate-100 focus:ring-purple-400">
+                            <div class="space-y-1">
+                                <label class="text-[9px] font-black text-slate-400 ml-1 flex justify-between">
+                                    <span><i class="fas fa-barcode mr-1"></i>바코드 (Code 128, 영문/숫자)</span>
+                                    <button type="button" onclick="fillBarcodeSuggestion(true)" class="text-purple-500 hover:underline">다음 번호 자동</button>
+                                </label>
+                                <input type="text" id="prod-barcode" placeholder="예: jinaresin45 (선택)" class="w-full bg-slate-50 border-none rounded-xl px-4 py-3 text-sm font-black outline-none ring-2 ring-slate-100 focus:ring-purple-400 font-mono">
+                            </div>
                             <input type="text" id="prod-name" placeholder="제품명" required class="w-full bg-slate-50 border-none rounded-xl px-4 py-3 text-sm font-black outline-none ring-2 ring-slate-100 focus:ring-purple-400">
                             <input type="number" id="prod-price" placeholder="단가 (원)" required class="w-full bg-slate-50 border-none rounded-xl px-4 py-3 text-sm font-black outline-none ring-2 ring-slate-100 focus:ring-purple-400">
                             <button type="submit" class="w-full bg-slate-950 text-white text-sm font-black py-3.5 rounded-xl shadow-md active:scale-95 transition-all">제품 추가하기</button>
@@ -687,7 +784,82 @@
         };
 
         const formatMoney = (n) => new Intl.NumberFormat('ko-KR').format(Number(n) || 0) + '원';
-        
+        const formatNum = (n) => new Intl.NumberFormat('ko-KR').format(Number(n) || 0);
+        // HTML 특수문자 안전 처리 (제품명에 < > & 등이 있어도 화면이 깨지지 않게)
+        const escapeHtml = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
+        // =====================================================================
+        // 🌟 Code 128 바코드 생성기 (외부 라이브러리 없이 직접 구현)
+        //  - 각 문자는 "막대-공백-막대-공백-막대-공백" 6개의 굵기(1~4칸)로 표현됩니다.
+        //  - 예) '212222' = 막대2칸, 공백1칸, 막대2칸, 공백2칸, 막대2칸, 공백2칸
+        //  - 영문 대소문자+숫자를 모두 쓰는 Code 128 "B" 세트를 사용합니다.
+        // =====================================================================
+        const CODE128_PATTERNS = [
+            '212222','222122','222221','121223','121322','131222','122213','122312','132212','221213',
+            '221312','231212','112232','122132','122231','113222','123122','123221','223211','221132',
+            '221231','213212','223112','312131','311222','321122','321221','312212','322112','322211',
+            '212123','212321','232121','111323','131123','131321','112313','132113','132311','211313',
+            '231113','231311','112133','112331','132131','113123','113321','133121','313121','211331',
+            '231131','213113','213311','213131','311123','311321','331121','312113','312311','332111',
+            '314111','221411','431111','111224','111422','121124','121421','141122','141221','112214',
+            '112412','122114','122411','142112','142211','241211','221114','413111','241112','134111',
+            '111242','121142','121241','114212','124112','124211','411212','421112','421211','212141',
+            '214121','412121','111143','111341','131141','114113','114311','411113','411311','113141',
+            '114131','311141','411131','211412','211214','211232','2331112'
+        ];
+        const CODE128_START_B = 104, CODE128_STOP = 106;
+
+        // 바코드로 쓸 수 있는 글자인지 검사 (영문/숫자/일반 기호만 가능, 한글 불가)
+        window.isValidBarcodeText = (text) => /^[\x20-\x7E]{1,40}$/.test(text || '');
+
+        // 글자 → 막대 굵기 문자열 (체크섬 자동 계산)
+        window.encodeCode128B = (text) => {
+            if (!isValidBarcodeText(text)) throw new Error('바코드에는 영문/숫자/기호만 사용할 수 있습니다: ' + text);
+            const codes = [CODE128_START_B];
+            for (const ch of text) codes.push(ch.charCodeAt(0) - 32);   // B세트: 문자코드 - 32
+            let sum = CODE128_START_B;
+            for (let i = 1; i < codes.length; i++) sum += codes[i] * i;  // 위치 가중치 합
+            codes.push(sum % 103);                                       // 체크 문자
+            codes.push(CODE128_STOP);
+            return codes.map(c => CODE128_PATTERNS[c]).join('');
+        };
+
+        // 막대 굵기 → SVG 그림 (가로폭에 맞춰 자동으로 늘어남, 좌우 여백(quiet zone) 10칸 포함)
+        window.code128Svg = (text) => {
+            const widths = encodeCode128B(text);
+            const quiet = 10;
+            let x = quiet, rects = '';
+            for (let i = 0; i < widths.length; i++) {
+                const w = Number(widths[i]);
+                if (i % 2 === 0) rects += `<rect x="${x}" y="0" width="${w}" height="10"/>`; // 짝수 번째 = 검은 막대
+                x += w;
+            }
+            return `<svg class="barcode-svg" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${x + quiet} 10" preserveAspectRatio="none" shape-rendering="crispEdges"><g fill="#000">${rects}</g></svg>`;
+        };
+
+        // 기존 제품 바코드 중 가장 큰 번호 + 1 → "jinaresin45" 형태로 제안
+        window.getNextBarcode = () => {
+            let max = 0;
+            allProducts.forEach(p => {
+                const m = /^jinaresin(\d+)$/i.exec((p.barcode || '').trim());
+                if (m) max = Math.max(max, Number(m[1]));
+            });
+            return 'jinaresin' + String(max + 1).padStart(2, '0');
+        };
+        window.fillBarcodeSuggestion = (force = false) => {
+            const el = document.getElementById('prod-barcode');
+            if (!el) return;
+            if (force || (!el.value && document.activeElement !== el)) el.value = getNextBarcode();
+        };
+        // 바코드 검사: 형식 + 다른 제품과 중복 여부 (문제 없으면 null 반환)
+        const checkBarcode = (barcode, selfId = null) => {
+            if (!barcode) return null;
+            if (!isValidBarcodeText(barcode)) return "바코드에는 영문/숫자/기호만 입력할 수 있습니다. (한글 불가)";
+            const dup = allProducts.find(p => p.id !== selfId && (p.barcode || '').trim() === barcode);
+            if (dup) return `바코드 '${barcode}'는 이미 '${dup.name}' 제품에서 사용 중입니다.`;
+            return null;
+        };
+
         window.showModal = (msg, isConfirm = false, onConfirm = null) => {
             const modal = document.getElementById('custom-modal');
             document.getElementById('custom-modal-text').innerText = msg;
@@ -753,6 +925,7 @@
                     allProducts.sort(sortOrder);
                     const pOptions = '<option value="" disabled selected>제품 선택</option>' + allProducts.map(p => `<option value="${p.id}">${p.name} (${formatMoney(p.price)})</option>`).join('');
                     document.getElementById('input-product').innerHTML = pOptions;
+                    fillBarcodeSuggestion();
                     renderProducts();
                     renderInventory();
                 }),
@@ -1032,8 +1205,13 @@
                         ${imgHtml}
                         <input type="file" id="edit-p-image" accept="image/*" onchange="const f = this.files[0]; if(f) { const el = document.getElementById('edit-p-preview-img'); if(el.tagName==='IMG') el.src = window.URL.createObjectURL(f); else el.outerHTML = '<img id=\\'edit-p-preview-img\\' src=\\''+window.URL.createObjectURL(f)+'\\' class=\\'h-20 w-20 object-cover rounded-xl shadow-sm border border-slate-200\\'>'; }" class="w-full text-[10px] bg-slate-50 border border-slate-200 rounded-lg py-1 px-2 font-bold outline-none focus:ring-2 focus:ring-purple-400 transition-all cursor-pointer file:mr-2 file:py-1 file:px-2 file:rounded file:border-0 file:text-[10px] file:font-black file:bg-purple-100 file:text-purple-600">
                     </div>
-                    <input type="text" id="edit-p-code" value="${item.code}" class="w-full bg-slate-50 px-4 py-3 rounded-xl ring-2 ring-slate-100 font-black outline-none focus:ring-purple-400 text-sm">
-                    <input type="text" id="edit-p-name" value="${item.name}" class="w-full bg-slate-50 px-4 py-3 rounded-xl ring-2 ring-slate-100 font-black outline-none focus:ring-purple-400 text-sm">
+                    <label class="text-[9px] font-black text-slate-400 ml-1">제품 코드</label>
+                    <input type="text" id="edit-p-code" value="${escapeHtml(item.code)}" class="w-full bg-slate-50 px-4 py-3 rounded-xl ring-2 ring-slate-100 font-black outline-none focus:ring-purple-400 text-sm">
+                    <label class="text-[9px] font-black text-slate-400 ml-1 flex justify-between"><span><i class="fas fa-barcode mr-1"></i>바코드 (Code 128)</span><button type="button" onclick="document.getElementById('edit-p-barcode').value = getNextBarcode()" class="text-purple-500 hover:underline">다음 번호 자동</button></label>
+                    <input type="text" id="edit-p-barcode" value="${escapeHtml(item.barcode || '')}" placeholder="예: jinaresin45 (선택)" class="w-full bg-slate-50 px-4 py-3 rounded-xl ring-2 ring-slate-100 font-black outline-none focus:ring-purple-400 text-sm font-mono">
+                    <label class="text-[9px] font-black text-slate-400 ml-1">제품명</label>
+                    <input type="text" id="edit-p-name" value="${escapeHtml(item.name)}" class="w-full bg-slate-50 px-4 py-3 rounded-xl ring-2 ring-slate-100 font-black outline-none focus:ring-purple-400 text-sm">
+                    <label class="text-[9px] font-black text-slate-400 ml-1">정가 (원)</label>
                     <input type="number" id="edit-p-price" value="${item.price}" class="w-full bg-slate-50 px-4 py-3 rounded-xl ring-2 ring-slate-100 font-black outline-none focus:ring-purple-400 text-sm">
                 `;
             } else if(type === 'category') {
@@ -1138,7 +1316,10 @@
                 let data = {};
                 if (type === 'product') {
                     const item = allProducts.find(x => x.id === id);
-                    let newImageUrl = item.imageUrl || ""; 
+                    const newBarcode = document.getElementById('edit-p-barcode').value.trim();
+                    const bcErr = checkBarcode(newBarcode, id);
+                    if (bcErr) { showModal(bcErr); return; }   // finally에서 로딩화면은 자동으로 닫힘
+                    let newImageUrl = item.imageUrl || "";
                     const fileInput = document.getElementById('edit-p-image');
                     
                     if (fileInput && fileInput.files.length > 0) {
@@ -1152,9 +1333,10 @@
                         }
                     }
 
-                    data = { 
-                        code: document.getElementById('edit-p-code').value, 
-                        name: document.getElementById('edit-p-name').value, 
+                    data = {
+                        code: document.getElementById('edit-p-code').value,
+                        barcode: newBarcode,
+                        name: document.getElementById('edit-p-name').value,
                         price: Number(document.getElementById('edit-p-price').value),
                         imageUrl: newImageUrl
                     };
@@ -1218,10 +1400,14 @@
         const saveAdd = async (col, data, fId) => { try { await addDoc(collection(db, 'jina_resin', currentUser.uid, col), {...data, createdAt: Date.now()}); document.getElementById(fId).reset(); } catch(e) { showModal("저장 오류"); } };
         
         document.getElementById('product-form').onsubmit = async e => { 
-            e.preventDefault(); 
+            e.preventDefault();
+            const barcode = document.getElementById('prod-barcode').value.trim();
+            const bcErr = checkBarcode(barcode);
+            if (bcErr) return showModal(bcErr);
+
             document.getElementById('loading-screen').classList.remove('hidden');
             document.getElementById('loading-screen').classList.add('flex');
-            
+
             try {
                 let imageUrl = "";
                 const fileInput = document.getElementById('prod-image');
@@ -1238,14 +1424,16 @@
 
                 await addDoc(collection(db, 'jina_resin', currentUser.uid, 'products'), {
                     code: document.getElementById('prod-code').value,
+                    barcode: barcode,
                     name: document.getElementById('prod-name').value,
                     price: Number(document.getElementById('prod-price').value),
                     imageUrl: imageUrl,
                     order: allProducts.length,
                     createdAt: Date.now()
                 });
-                
+
                 document.getElementById('product-form').reset();
+                setTimeout(() => fillBarcodeSuggestion(true), 300);   // 다음 번호 미리 채우기
                 const preview = document.getElementById('prod-image-preview');
                 if(preview) preview.classList.add('hidden');
                 showModal("제품이 등록되었습니다.");
@@ -1396,7 +1584,10 @@
                             : `<div class="w-10 h-10 rounded-lg bg-slate-100 flex items-center justify-center text-slate-300 shadow-sm mx-auto border border-slate-200"><i class="fas fa-image"></i></div>`
                         }
                     </td>
-                    <td class="py-3 sm:py-4 text-xs text-slate-400 font-mono">${p.code}</td>
+                    <td class="py-3 sm:py-4 text-xs text-slate-400 font-mono">
+                        ${escapeHtml(p.code)}
+                        ${p.barcode ? `<div class="text-[10px] text-purple-500 mt-0.5 whitespace-nowrap"><i class="fas fa-barcode mr-0.5"></i>${escapeHtml(p.barcode)}</div>` : ''}
+                    </td>
                     <td class="p-3 sm:p-4 text-slate-900">${p.name}</td>
                     <td class="p-3 sm:p-4 text-blue-600">${formatMoney(p.price)}</td>
                     <td class="p-3 sm:p-4 text-right flex gap-1.5 justify-end items-center h-full">
@@ -1548,85 +1739,245 @@
             }
         });
 
+        // =====================================================================
+        // 🖨️ 가격표 인쇄 (일반 A4 / 폼텍 LB-3100, 바코드 선택, 인쇄가 변경)
+        // =====================================================================
+
+        // 폼텍 LB-3100 규격 (A4 한 장 = 가로 5칸 x 세로 13칸 = 65칸)
+        const LB3100 = { cols: 5, rows: 13, w: 38.1, h: 21.2, pitchX: 40.6, pitchY: 21.2, left: 4.75, top: 10.7 };
+        const A4_PER_PAGE = 21;  // 일반 A4 : 3 x 7
+
+        // 이 PC(브라우저)에 인쇄 설정 기억하기 (실패해도 동작에는 문제 없음)
+        const PRINT_PREF_KEY = 'jina_print_prefs';
+        const loadPrintPrefs = () => { try { return JSON.parse(localStorage.getItem(PRINT_PREF_KEY)) || {}; } catch (e) { return {}; } };
+        const savePrintPrefs = (p) => { try { localStorage.setItem(PRINT_PREF_KEY, JSON.stringify(p)); } catch (e) {} };
+
+        // 현재 인쇄창에서 선택된 옵션 읽기
+        const getPrintOptions = () => ({
+            paper: document.querySelector('input[name="print-paper"]:checked')?.value || 'a4',
+            barcode: document.getElementById('print-barcode').checked,
+            brand: document.getElementById('print-lb-brand').value.trim(),
+            offX: Number(document.getElementById('print-lb-offx').value) || 0,
+            offY: Number(document.getElementById('print-lb-offy').value) || 0
+        });
+
+        // 옵션이 바뀔 때: 용지별 옵션 영역 전환 + 설정 저장 + 합계 갱신
+        window.onPrintOptionChange = () => {
+            const opt = getPrintOptions();
+            document.getElementById('print-opt-a4').classList.toggle('hidden', opt.paper !== 'a4');
+            document.getElementById('print-opt-lb').classList.toggle('hidden', opt.paper !== 'lb3100');
+            savePrintPrefs(opt);
+            updatePrintTotal();
+        };
+
         window.openPrintModal = () => {
             if (allProducts.length === 0) {
                 showModal("등록된 제품이 없습니다.");
                 return;
             }
+            // 저장된 설정 복원
+            const pref = loadPrintPrefs();
+            const paper = pref.paper === 'lb3100' ? 'lb3100' : 'a4';
+            document.querySelector(`input[name="print-paper"][value="${paper}"]`).checked = true;
+            document.getElementById('print-barcode').checked = !!pref.barcode;
+            document.getElementById('print-lb-brand').value = pref.brand ?? '지나레진';
+            document.getElementById('print-lb-offx').value = pref.offX || 0;
+            document.getElementById('print-lb-offy').value = pref.offY || 0;
+
             const container = document.getElementById('print-product-list');
             container.innerHTML = allProducts.map(p => `
-                <div class="flex justify-between items-center bg-white p-3 rounded-xl border border-slate-200 shadow-sm">
-                    <div class="flex-1 min-w-0 pr-3">
-                        <p class="text-sm font-black text-slate-800 truncate">${p.name}</p>
-                        <p class="text-[11px] font-bold text-slate-400 mt-0.5">${formatMoney(p.price)}</p>
+                <div class="print-row bg-white p-3 rounded-xl border border-slate-200 shadow-sm" data-id="${p.id}">
+                    <div class="flex justify-between items-start gap-2">
+                        <div class="flex-1 min-w-0">
+                            <p class="text-sm font-black text-slate-800 truncate">${escapeHtml(p.name)}</p>
+                            <p class="text-[10px] font-bold text-slate-400 mt-0.5">
+                                정가 ${formatMoney(p.price)}
+                                ${p.barcode ? `<span class="ml-1 text-purple-500 font-mono"><i class="fas fa-barcode"></i> ${escapeHtml(p.barcode)}</span>` : `<span class="ml-1 text-slate-300">바코드 없음</span>`}
+                            </p>
+                        </div>
                     </div>
-                    <div class="flex items-center gap-2">
-                        <span class="text-[10px] text-slate-400 font-bold">수량</span>
-                        <input type="number" min="0" value="0" data-name="${p.name}" data-price="${p.price}" class="print-qty-input w-14 bg-slate-50 border border-slate-200 rounded-lg text-center text-sm font-black py-1.5 focus:ring-2 focus:ring-emerald-400 outline-none transition-all" oninput="updatePrintTotal()">
+                    <div class="grid grid-cols-2 gap-2 mt-2">
+                        <div class="flex items-center gap-1.5 bg-slate-50 border border-slate-200 rounded-lg px-2">
+                            <span class="text-[10px] text-slate-400 font-black whitespace-nowrap">인쇄가</span>
+                            <input type="number" min="0" value="${Number(p.price) || 0}" data-default="${Number(p.price) || 0}" class="print-price-input w-full bg-transparent text-right text-sm font-black py-1.5 outline-none" oninput="updatePrintTotal()">
+                            <span class="text-[10px] text-slate-400 font-bold">원</span>
+                        </div>
+                        <div class="flex items-center gap-1.5 bg-slate-50 border border-slate-200 rounded-lg px-2">
+                            <span class="text-[10px] text-slate-400 font-black whitespace-nowrap">수량</span>
+                            <input type="number" min="0" value="0" class="print-qty-input w-full bg-transparent text-right text-sm font-black py-1.5 outline-none" oninput="updatePrintTotal()">
+                            <span class="text-[10px] text-slate-400 font-bold">개</span>
+                        </div>
                     </div>
                 </div>
             `).join('');
-            document.getElementById('print-total-qty').innerText = '총 0개';
+            onPrintOptionChange();
             document.getElementById('print-modal').classList.remove('hidden');
         };
 
+        // 합계 수량 / 필요한 용지 장수 표시 + 가격이 바뀐 줄 강조
         window.updatePrintTotal = () => {
-            const inputs = document.querySelectorAll('.print-qty-input');
             let total = 0;
-            inputs.forEach(input => total += (Number(input.value) || 0));
-            document.getElementById('print-total-qty').innerText = `총 ${total}개`;
+            document.querySelectorAll('.print-row').forEach(row => {
+                total += Math.max(0, Number(row.querySelector('.print-qty-input').value) || 0);
+                const priceEl = row.querySelector('.print-price-input');
+                const changed = priceEl.value !== '' && Number(priceEl.value) !== Number(priceEl.dataset.default);
+                priceEl.parentElement.classList.toggle('!bg-amber-50', changed);
+                priceEl.parentElement.classList.toggle('!border-amber-400', changed);
+                priceEl.classList.toggle('text-amber-600', changed);
+            });
+            const paper = document.querySelector('input[name="print-paper"]:checked')?.value || 'a4';
+            const perPage = paper === 'lb3100' ? LB3100.cols * LB3100.rows : A4_PER_PAGE;
+            const pages = Math.ceil(total / perPage);
+            document.getElementById('print-total-qty').innerText = total > 0 ? `총 ${total}개 · 용지 ${pages}장` : '총 0개';
         };
 
         window.closePrintModal = () => {
             document.getElementById('print-modal').classList.add('hidden');
         };
 
-        window.executePrint = () => {
-            const inputs = document.querySelectorAll('.print-qty-input');
-            let tagsHtml = '';
-            
-            inputs.forEach(input => {
-                const qty = Number(input.value) || 0;
-                if (qty > 0) {
-                    const name = input.getAttribute('data-name');
-                    const price = Number(input.getAttribute('data-price'));
-                    
-                    for(let i=0; i<qty; i++) {
-                        const logoHtml = uploadedLogoBase64 
-                            ? `<img src="${uploadedLogoBase64}" style="height: 16px; object-fit: contain; margin-right: 5px;">` 
-                            : `<i class="fas fa-gem" style="color: #A855F7; margin-right: 4px;"></i>`;
-                            
-                        tagsHtml += `
-                            <div class="price-tag">
-                                <div style="display: flex; align-items: center; justify-content: center; font-size: 11px; color: #64748B; margin-bottom: 5px; font-weight: 800; letter-spacing: 0.5px;">
-                                    ${logoHtml} <span>planet_jina</span>
-                                </div>
-                                <div style="font-size: 16px; font-weight: 900; color: #0F172A; margin-bottom: 6px; word-break: keep-all; line-height: 1.2;">
-                                    ${name}
-                                </div>
-                                <div style="font-size: 18px; font-weight: 900; color: #4338CA;">
-                                    ${formatMoney(price)}
-                                </div>
-                            </div>
-                        `;
-                    }
-                }
+        // 입력 내용을 "인쇄할 라벨 목록"으로 변환 (수량만큼 반복)
+        const buildPrintLabels = (opt) => {
+            const labels = [];
+            const missingBarcode = [];
+            document.querySelectorAll('.print-row').forEach(row => {
+                const qty = Math.max(0, Math.floor(Number(row.querySelector('.print-qty-input').value) || 0));
+                if (qty === 0) return;
+                const p = allProducts.find(x => x.id === row.dataset.id);
+                if (!p) return;
+                const priceEl = row.querySelector('.print-price-input');
+                const price = priceEl.value === '' ? Number(p.price) || 0 : Number(priceEl.value) || 0;
+                const barcode = (p.barcode || '').trim();
+                if (opt.barcode && !isValidBarcodeText(barcode)) missingBarcode.push(p.name);
+                for (let i = 0; i < qty; i++) labels.push({ name: p.name, price, barcode });
             });
+            return { labels, missingBarcode };
+        };
 
-            if (tagsHtml === '') {
-                showModal("인쇄할 제품의 수량을 1개 이상 입력해주세요.");
-                return;
+        // 제품명 길이에 맞춰 글자 크기 자동 축소 (한글은 1칸, 영문/숫자는 0.6칸으로 계산)
+        const fitFontPt = (text, maxPt, minPt, widthPt) => {
+            let len = 0;
+            for (const ch of String(text)) len += /[\x00-\x7F]/.test(ch) ? 0.6 : 1;
+            return Math.max(minPt, Math.min(maxPt, widthPt / Math.max(len, 1))).toFixed(1);
+        };
+
+        // ----- [일반 A4] 라벨 1개 HTML -----
+        const a4TagHtml = (lb, opt) => {
+            const logoHtml = uploadedLogoBase64
+                ? `<img src="${uploadedLogoBase64}" style="height: 16px; object-fit: contain; margin-right: 5px;">`
+                : `<i class="fas fa-gem" style="color: #A855F7; margin-right: 4px;"></i>`;
+            const nameSize = opt.barcode ? 14 : 16;
+            const priceSize = opt.barcode ? 15 : 18;
+            const barHtml = opt.barcode ? `
+                <div style="width: 46mm; height: 8mm; margin-top: 2mm;">${code128Svg(lb.barcode)}</div>
+                <div style="font-size: 9px; font-weight: 800; color: #0F172A; margin-top: 0.5mm; letter-spacing: 0.5px;">${escapeHtml(lb.barcode)}</div>` : '';
+            return `
+                <div class="price-tag">
+                    <div style="display: flex; align-items: center; justify-content: center; font-size: 11px; color: #64748B; margin-bottom: ${opt.barcode ? 3 : 5}px; font-weight: 800; letter-spacing: 0.5px;">
+                        ${logoHtml} <span>planet_jina</span>
+                    </div>
+                    <div style="font-size: ${nameSize}px; font-weight: 900; color: #0F172A; margin-bottom: ${opt.barcode ? 3 : 6}px; word-break: keep-all; line-height: 1.2;">${escapeHtml(lb.name)}</div>
+                    <div style="font-size: ${priceSize}px; font-weight: 900; color: #4338CA; line-height: 1.1;">${formatMoney(lb.price)}</div>
+                    ${barHtml}
+                </div>`;
+        };
+
+        // ----- [폼텍 LB-3100] 라벨 1개 HTML (첨부 양식: [브랜드] 가격 / 제품명 / 바코드 / 바코드값) -----
+        const lbLabelInner = (lb, opt) => {
+            const brand = opt.brand ? `[${escapeHtml(opt.brand)}] ` : '';
+            if (opt.barcode) {
+                return `
+                    <div class="lb-top">${brand}${formatNum(lb.price)}</div>
+                    <div class="lb-name" style="font-size:${fitFontPt(lb.name, 7.5, 5, 92)}pt">${escapeHtml(lb.name)}</div>
+                    <div class="lb-bar">${code128Svg(lb.barcode)}</div>
+                    <div class="lb-code">${escapeHtml(lb.barcode)}</div>`;
             }
+            return `
+                ${opt.brand ? `<div class="lb-top">[${escapeHtml(opt.brand)}]</div>` : ''}
+                <div class="lb-name" style="font-size:${fitFontPt(lb.name, 9, 5.5, 92)}pt; margin-top:0.5mm;">${escapeHtml(lb.name)}</div>
+                <div class="lb-price">${formatMoney(lb.price)}</div>`;
+        };
+
+        // 용지 여러 장 HTML 만들기 (showGuide=true 이면 미리보기용 칸 테두리 표시)
+        const buildSheetsHtml = (labels, opt, showGuide) => {
+            let html = '';
+            if (opt.paper === 'lb3100') {
+                const per = LB3100.cols * LB3100.rows;
+                for (let start = 0; start < labels.length; start += per) {
+                    let cells = '';
+                    for (let i = 0; i < per; i++) {
+                        const lb = labels[start + i];
+                        if (!lb && !showGuide) continue;           // 인쇄 시 빈 칸은 생략
+                        const col = i % LB3100.cols, row = Math.floor(i / LB3100.cols);
+                        const left = (LB3100.left + col * LB3100.pitchX + opt.offX).toFixed(2);
+                        const top = (LB3100.top + row * LB3100.pitchY + opt.offY).toFixed(2);
+                        cells += `<div class="lb-label ${showGuide ? 'lb-guide' : ''}" style="left:${left}mm; top:${top}mm;">${lb ? lbLabelInner(lb, opt) : ''}</div>`;
+                    }
+                    html += `<div class="label-sheet lb3100">${cells}</div>`;
+                }
+            } else {
+                for (let start = 0; start < labels.length; start += A4_PER_PAGE) {
+                    const tags = labels.slice(start, start + A4_PER_PAGE).map(lb => a4TagHtml(lb, opt)).join('');
+                    html += `<div class="label-sheet a4"><div class="a4-grid">${tags}</div></div>`;
+                }
+            }
+            return html;
+        };
+
+        // 인쇄 전 공통 검사 → 문제 없으면 { opt, labels } 반환
+        const preparePrintJob = () => {
+            const opt = getPrintOptions();
+            const { labels, missingBarcode } = buildPrintLabels(opt);
+            if (labels.length === 0) {
+                showModal("인쇄할 제품의 수량을 1개 이상 입력해주세요.");
+                return null;
+            }
+            if (missingBarcode.length > 0) {
+                showModal(`바코드 값이 없거나 형식이 맞지 않는 제품이 있습니다.\n\n${missingBarcode.join('\n')}\n\n제품 관리에서 바코드를 입력하거나\n'바코드 포함' 체크를 해제해주세요.`);
+                return null;
+            }
+            return { opt, labels };
+        };
+
+        const paperLabel = (opt) => opt.paper === 'lb3100' ? '폼텍 LB-3100 (65칸)' : '일반 A4 (21칸)';
+
+        window.openPrintPreview = () => {
+            const job = preparePrintJob();
+            if (!job) return;
+            const { opt, labels } = job;
+            const pages = Math.ceil(labels.length / (opt.paper === 'lb3100' ? 65 : A4_PER_PAGE));
+            // 화면 폭에 맞춰 축소 (A4 폭 210mm ≈ 794px)
+            const zoom = Math.min(0.9, (window.innerWidth - 60) / 794).toFixed(2);
+            document.getElementById('preview-content').innerHTML = `<div style="zoom:${zoom}">${buildSheetsHtml(labels, opt, true)}</div>`;
+            document.getElementById('preview-info').innerText = `${paperLabel(opt)} · 라벨 ${labels.length}개 · 용지 ${pages}장${opt.barcode ? ' · 바코드 포함' : ''}  (점선은 칸 위치 확인용이며 인쇄되지 않습니다)`;
+            const m = document.getElementById('preview-modal');
+            m.classList.remove('hidden'); m.classList.add('flex');
+        };
+
+        window.closePrintPreview = () => {
+            const m = document.getElementById('preview-modal');
+            m.classList.add('hidden'); m.classList.remove('flex');
+        };
+
+        window.executePrint = () => {
+            const job = preparePrintJob();
+            if (!job) return;
+            const { opt, labels } = job;
+
+            // 용지별 인쇄 여백 설정 : LB-3100 은 라벨 위치를 mm 로 직접 잡기 때문에 여백 0
+            document.getElementById('page-style').textContent = opt.paper === 'lb3100'
+                ? '@page { size: A4; margin: 0; }'
+                : '@page { size: A4; margin: 8mm; }';
 
             const printArea = document.getElementById('print-area');
-            printArea.innerHTML = `<div class="print-grid">${tagsHtml}</div>`;
-            printArea.classList.remove('hidden'); 
-            
+            printArea.innerHTML = buildSheetsHtml(labels, opt, false);
+            printArea.classList.remove('hidden');
+
             setTimeout(() => {
                 window.print();
-                printArea.classList.add('hidden'); 
+                printArea.classList.add('hidden');
+                printArea.innerHTML = '';
                 closePrintModal();
-            }, 100);
+            }, 300);
         };
 
         window.setFilterQuick = (rangeType) => {
@@ -1674,23 +2025,24 @@
             const aoa = [];
             aoa.push([
                 { v: `💎 planet_jina 제품 목록`, s: titleStyle },
-                null, null, null,
+                null, null, null, null,
                 { v: printTime, s: dateStyle }
             ]);
             aoa.push([]);
-            aoa.push(['순번', '제품코드', '제품명', '기본 단가', '이미지 URL'].map(h => ({ v: h, s: headerStyle })));
+            aoa.push(['순번', '제품코드', '바코드', '제품명', '기본 단가', '이미지 URL'].map(h => ({ v: h, s: headerStyle })));
             
             allProducts.forEach((p, idx) => aoa.push([
                 { v: idx + 1, s: dataStyleCenter },
                 { v: p.code || '', s: dataStyleCenter },
+                { v: p.barcode || '', s: dataStyleCenter },
                 { v: p.name || '', s: dataStyleLeft },
                 { v: Number(p.price) || 0, s: dataStyleMoney },
                 { v: p.imageUrl || '', s: dataStyleLeft }
             ]));
             
             const wsProducts = XLSX.utils.aoa_to_sheet(aoa);
-            wsProducts['!merges'] = [{ s: { r: 0, c: 0 }, e: { r: 0, c: 3 } }];
-            wsProducts['!cols'] = [{ wch: 6 }, { wch: 15 }, { wch: 35 }, { wch: 15 }, { wch: 50 }];
+            wsProducts['!merges'] = [{ s: { r: 0, c: 0 }, e: { r: 0, c: 4 } }];
+            wsProducts['!cols'] = [{ wch: 6 }, { wch: 15 }, { wch: 15 }, { wch: 35 }, { wch: 15 }, { wch: 50 }];
             XLSX.utils.book_append_sheet(wb, wsProducts, "등록제품_목록");
 
             const todayStr = new Date().toISOString().split('T')[0].replace(/-/g, '');
@@ -1737,6 +2089,8 @@
                             const priceRaw = row['기본 단가'] || row['단가'] || row['Price'] || row['price'] || 0;
                             const price = Number(priceRaw.toString().replace(/[^0-9]/g, '')) || 0; 
                             const imageUrl = (row['이미지 URL'] || row['imageUrl'])?.toString().trim() || '';
+                            const barcode = (row['바코드'] ?? row['barcode'])?.toString().trim() || '';
+                            const hasBarcodeCol = row['바코드'] !== undefined || row['barcode'] !== undefined;
                             
                             if(!name) continue;
 
@@ -1745,6 +2099,10 @@
                                 let updateData = { code, name, price };
                                 let needsUpdate = existing.price !== price || existing.code !== code || existing.name !== name;
                                 
+                                if (hasBarcodeCol && isValidBarcodeText(barcode)) {
+                                    updateData.barcode = barcode;
+                                    if ((existing.barcode || '') !== barcode) needsUpdate = true;
+                                }
                                 if (row['이미지 URL'] !== undefined || row['imageUrl'] !== undefined) {
                                     updateData.imageUrl = imageUrl;
                                     if (existing.imageUrl !== imageUrl) needsUpdate = true;
@@ -1755,7 +2113,7 @@
                                     uCount++;
                                 }
                             } else {
-                                await addDoc(collection(db, 'jina_resin', currentUser.uid, 'products'), { code, name, price, imageUrl, order: allProducts.length + aCount++, createdAt: Date.now() });
+                                await addDoc(collection(db, 'jina_resin', currentUser.uid, 'products'), { code, barcode: isValidBarcodeText(barcode) ? barcode : '', name, price, imageUrl, order: allProducts.length + aCount++, createdAt: Date.now() });
                             }
                         }
                     }
@@ -1923,23 +2281,24 @@
                 const aoa = [];
                 aoa.push([
                     { v: `💎 planet_jina 제품 목록`, s: titleStyle },
-                    null, null, null,
+                    null, null, null, null,
                     { v: printTime, s: dateStyle }
                 ]);
                 aoa.push([]);
-                aoa.push(['순번', '제품코드', '제품명', '기본 단가', '이미지 URL'].map(h => ({ v: h, s: headerStyle })));
+                aoa.push(['순번', '제품코드', '바코드', '제품명', '기본 단가', '이미지 URL'].map(h => ({ v: h, s: headerStyle })));
                 
                 allProducts.forEach((p, idx) => aoa.push([
                     { v: idx + 1, s: dataStyleCenter },
                     { v: p.code || '', s: dataStyleCenter },
+                    { v: p.barcode || '', s: dataStyleCenter },
                     { v: p.name || '', s: dataStyleLeft },
                     { v: Number(p.price) || 0, s: dataStyleMoney },
                     { v: p.imageUrl || '', s: dataStyleLeft }
                 ]));
                 
                 const wsProducts = XLSX.utils.aoa_to_sheet(aoa);
-                wsProducts['!merges'] = [{ s: { r: 0, c: 0 }, e: { r: 0, c: 3 } }];
-                wsProducts['!cols'] = [{ wch: 6 }, { wch: 15 }, { wch: 35 }, { wch: 15 }, { wch: 50 }];
+                wsProducts['!merges'] = [{ s: { r: 0, c: 0 }, e: { r: 0, c: 4 } }];
+                wsProducts['!cols'] = [{ wch: 6 }, { wch: 15 }, { wch: 15 }, { wch: 35 }, { wch: 15 }, { wch: 50 }];
                 XLSX.utils.book_append_sheet(wb, wsProducts, "등록제품_목록");
             }
 
@@ -2040,6 +2399,8 @@
                             const priceRaw = row['기본 단가'] || 0;
                             const price = Number(priceRaw.toString().replace(/[^0-9]/g, '')) || 0; 
                             const imageUrl = (row['이미지 URL'] || row['imageUrl'])?.toString().trim() || '';
+                            const barcode = (row['바코드'] ?? row['barcode'])?.toString().trim() || '';
+                            const hasBarcodeCol = row['바코드'] !== undefined || row['barcode'] !== undefined;
                             
                             if(!name) continue;
 
@@ -2048,6 +2409,10 @@
                                 let updateData = { code, name, price };
                                 let needsUpdate = existing.price !== price || existing.code !== code || existing.name !== name;
                                 
+                                if (hasBarcodeCol && isValidBarcodeText(barcode)) {
+                                    updateData.barcode = barcode;
+                                    if ((existing.barcode || '') !== barcode) needsUpdate = true;
+                                }
                                 if (row['이미지 URL'] !== undefined || row['imageUrl'] !== undefined) {
                                     updateData.imageUrl = imageUrl;
                                     if (existing.imageUrl !== imageUrl) needsUpdate = true;
@@ -2058,7 +2423,7 @@
                                     uCount++;
                                 }
                             } else {
-                                await addDoc(collection(db, 'jina_resin', currentUser.uid, 'products'), { code, name, price, imageUrl, order: allProducts.length + aCount++, createdAt: Date.now() });
+                                await addDoc(collection(db, 'jina_resin', currentUser.uid, 'products'), { code, barcode: isValidBarcodeText(barcode) ? barcode : '', name, price, imageUrl, order: allProducts.length + aCount++, createdAt: Date.now() });
                             }
                         }
                     }
