@@ -295,12 +295,24 @@
                 </div>
             </div>
             <div class="mt-4 md:mt-0 flex items-center gap-3">
-                <div class="px-5 py-2 bg-slate-900 text-white rounded-xl text-xs font-black shadow-md">jina 님</div>
+                <div id="user-badge" class="px-5 py-2 bg-slate-900 text-white rounded-xl text-xs font-black shadow-md">로그인 확인 중</div>
                 <button onclick="handleLogout()" class="w-9 h-9 flex items-center justify-center bg-rose-50 text-rose-500 hover:bg-rose-500 hover:text-white rounded-xl transition-all group" title="로그아웃">
                     <i class="fas fa-power-off group-hover:rotate-180 transition-all duration-500 text-sm"></i>
                 </button>
             </div>
         </header>
+
+        <!-- 🌟 다른 계정에 저장된 데이터 발견 시 안내 -->
+        <div id="legacy-banner" class="hidden mb-6 bg-amber-50 border-2 border-amber-300 rounded-2xl p-5">
+            <p class="text-sm font-black text-amber-800 mb-1"><i class="fas fa-exclamation-triangle mr-1"></i> 이 PC에서 예전에 다른 계정으로 저장된 데이터가 있습니다.</p>
+            <p id="legacy-detail" class="text-xs font-bold text-amber-700 mb-3"></p>
+            <div class="flex flex-wrap gap-2">
+                <button onclick="migrateLegacyData()" class="bg-amber-500 hover:bg-amber-600 text-white text-xs font-black px-4 py-2 rounded-lg shadow-sm"><i class="fas fa-file-import mr-1"></i> jina 계정으로 가져오기</button>
+                <button onclick="dismissLegacy(false)" class="bg-white hover:bg-amber-100 text-amber-700 border border-amber-300 text-xs font-black px-4 py-2 rounded-lg">나중에</button>
+                <button onclick="dismissLegacy(true)" class="bg-white hover:bg-amber-100 text-slate-500 border border-slate-200 text-xs font-black px-4 py-2 rounded-lg">가져오지 않음 (다시 묻지 않기)</button>
+            </div>
+            <p class="text-[10px] font-bold text-amber-600 mt-2">· 같은 이름의 제품·카테고리·판매처·구매처는 중복으로 보고 건너뜁니다. 원래 데이터는 지우지 않으므로 안전합니다.</p>
+        </div>
 
         <!-- 네비게이션 탭 -->
         <nav class="flex gap-5 mb-8 border-b-2 border-slate-100 overflow-x-auto hide-scrollbar font-black text-base tracking-tight">
@@ -784,7 +796,7 @@
     <script type="module">
         import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
         import { getAuth, signInWithEmailAndPassword, createUserWithEmailAndPassword, onAuthStateChanged, setPersistence, browserLocalPersistence, signOut } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
-        import { initializeFirestore, collection, addDoc, onSnapshot, deleteDoc, doc, updateDoc, getDocsFromServer } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+        import { initializeFirestore, getFirestore, collection, addDoc, onSnapshot, deleteDoc, doc, updateDoc, getDocs, getDocsFromServer } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
 
         const firebaseConfig = {
             apiKey: "AIzaSyBD5-AJDFJKsneHyqH70SlNU9VixDAHl3o",
@@ -796,11 +808,18 @@
             measurementId: "G-M4K79K2XPG"
         };
 
-        const app = initializeApp(firebaseConfig);
+        // 🌟 레진 사이트 전용 앱 이름 → 같은 도메인(github.io)의 다른 도구 로그인과 섞이지 않음
+        const app = initializeApp(firebaseConfig, 'planet_jina_resin');
         const auth = getAuth(app);
+        const JINA_EMAIL = 'jina@resin.app';   // 이 계정으로만 동작
+
+        // 예전 버전이 쓰던 '기본 앱' 로그인 (다른 계정에 저장된 데이터 확인/가져오기 용도로만 사용)
+        const legacyApp = initializeApp(firebaseConfig);
+        const legacyAuth = getAuth(legacyApp);
+        const legacyDb = getFirestore(legacyApp);
         // 회사 방화벽/프록시 환경에서도 연결되도록 자동으로 연결 방식(롱폴링) 감지
         const db = initializeFirestore(app, { experimentalAutoDetectLongPolling: true });
-        const APP_VERSION = '2026-11-27 v2';   // 🌟 PC마다 같은 파일을 쓰는지 확인용 버전
+        const APP_VERSION = '2026-11-27 v3';   // 🌟 PC마다 같은 파일을 쓰는지 확인용 버전
 
         let currentUser = null;
         let allEntries = [], allProducts = [], allCategories = [], allChannels = [], allVendors = [], allInventoryLogs = [];
@@ -927,12 +946,21 @@
 
         setPersistence(auth, browserLocalPersistence);
         onAuthStateChanged(auth, user => {
+            if (user && user.email !== JINA_EMAIL) {   // jina 계정이 아니면 즉시 로그아웃 → 로그인 화면
+                signOut(auth);
+                return;
+            }
             if (user) {
                 currentUser = user;
+                document.getElementById('user-badge').innerText = `${user.email.split('@')[0]} 님`;
                 document.getElementById('login-screen').classList.add('hidden');
                 document.getElementById('app-container').classList.remove('hidden');
                 subscribeData();
+                checkLegacyData();
             } else {
+                currentUser = null;
+                unsubs.forEach(u => u()); unsubs = [];
+                document.getElementById('legacy-banner').classList.add('hidden');
                 document.getElementById('login-screen').classList.remove('hidden');
                 document.getElementById('app-container').classList.add('hidden');
             }
@@ -956,6 +984,78 @@
                 }
             } else {
                 document.getElementById('login-error').classList.remove('hidden');
+            }
+        };
+
+        // =====================================================================
+        // 📦 예전에 다른 계정으로 저장된 데이터 찾기 & jina 계정으로 복사
+        // =====================================================================
+        const LEGACY_COLS = ['products', 'categories', 'channels', 'vendors', 'entries', 'inventory_logs'];
+        let legacyUid = null, legacyCounts = {};
+        const legacyKey = () => `jina_legacy_done_${legacyUid}`;
+
+        const waitLegacyUser = () => new Promise(res => { const un = onAuthStateChanged(legacyAuth, u => { un(); res(u); }); });
+
+        window.checkLegacyData = async () => {
+            try {
+                const old = await waitLegacyUser();
+                if (!old || !currentUser || old.uid === currentUser.uid) return;
+                legacyUid = old.uid;
+                try { if (localStorage.getItem(legacyKey())) return; } catch (e) {}
+                legacyCounts = {}; let total = 0;
+                for (const c of LEGACY_COLS) {
+                    try {
+                        const snap = await getDocs(collection(legacyDb, 'jina_resin', legacyUid, c));
+                        legacyCounts[c] = snap.size; total += snap.size;
+                    } catch (e) { legacyCounts[c] = 0; }   // 권한 없음 등은 무시
+                }
+                if (total === 0) return;
+                document.getElementById('legacy-detail').innerText =
+                    LEGACY_COLS.filter(c => legacyCounts[c]).map(c => `${COL_LABELS[c]} ${legacyCounts[c]}건`).join(' · ') +
+                    `  (예전 계정: ${old.email || '익명/다른 도구 계정'})`;
+                document.getElementById('legacy-banner').classList.remove('hidden');
+            } catch (e) { console.error('[이전 데이터 확인 실패]', e); }
+        };
+
+        window.dismissLegacy = (forever) => {
+            if (forever) { try { localStorage.setItem(legacyKey(), 'skip'); } catch (e) {} }
+            document.getElementById('legacy-banner').classList.add('hidden');
+        };
+
+        window.migrateLegacyData = async () => {
+            if (!legacyUid || !currentUser) return;
+            const loading = document.getElementById('loading-screen');
+            loading.classList.remove('hidden'); loading.classList.add('flex');
+            const result = {};
+            try {
+                const current = { products: allProducts, categories: allCategories, channels: allChannels, vendors: allVendors, entries: allEntries, inventory_logs: allInventoryLogs };
+                for (const c of LEGACY_COLS) {
+                    const snap = await getDocs(collection(legacyDb, 'jina_resin', legacyUid, c));
+                    let added = 0, skipped = 0, order = current[c].length;
+                    for (const d of snap.docs) {
+                        const data = d.data();
+                        // 이미 가져온 적 있는 데이터 / 같은 이름은 건너뛰기
+                        const already = current[c].some(x => x.migratedFrom === d.id);
+                        const sameName = ['products', 'categories', 'channels', 'vendors'].includes(c) && current[c].some(x => x.name === data.name);
+                        if (already || sameName) { skipped++; continue; }
+                        const copy = { ...data, migratedFrom: d.id };
+                        if (c === 'products' && copy.barcode && allProducts.some(p => p.barcode === copy.barcode)) copy.barcode = '';   // 바코드 중복 방지
+                        if (copy.order !== undefined) copy.order = order++;
+                        await addDoc(collection(db, 'jina_resin', currentUser.uid, c), copy);
+                        added++;
+                    }
+                    result[c] = { added, skipped };
+                }
+                try { localStorage.setItem(legacyKey(), 'done'); } catch (e) {}
+                document.getElementById('legacy-banner').classList.add('hidden');
+                const lines = LEGACY_COLS.filter(c => result[c].added || result[c].skipped)
+                    .map(c => `${COL_LABELS[c]}: ${result[c].added}건 가져옴${result[c].skipped ? ` (${result[c].skipped}건 중복 건너뜀)` : ''}`);
+                showModal(`jina 계정으로 가져오기 완료!\n\n${lines.join('\n')}\n\n바코드가 겹친 제품은 바코드를 비워 두었으니\n제품 관리에서 확인해주세요.`);
+            } catch (err) {
+                console.error(err);
+                showModal(`가져오는 중 오류가 발생했습니다.\n(${err.code || err.message})`);
+            } finally {
+                loading.classList.add('hidden'); loading.classList.remove('flex');
             }
         };
 
