@@ -6,7 +6,7 @@
 <title>기술지원 REPORT 작성</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Noto+Serif+KR:wght@400;500;600;700&family=Noto+Sans+KR:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 <!-- Firebase (compat SDK) — Firestore 기반 저장 -->
 <script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore-compat.js"></script>
@@ -29,13 +29,13 @@ var XLSX={};function make_xlsx_lib(a){a.version="0.18.5",a.style_version="1.2.0"
     --red:#8B2A2A; --radius:6px;
     --shadow:0 1px 2px rgba(26,34,56,.04), 0 1px 1px rgba(26,34,56,.02);
     --shadow-lg:0 6px 24px rgba(26,34,56,.06), 0 2px 6px rgba(26,34,56,.04);
-    --serif:'Noto Serif KR','Nanum Myeongjo','Batang',serif;
+    --serif:var(--sans); /* 글씨체 통일: 제목도 본문과 같은 Noto Sans KR */
     --sans:'Noto Sans KR','Pretendard','Malgun Gothic',-apple-system,'Segoe UI',sans-serif;
     --sidebar-w:240px;
   }
   *{box-sizing:border-box;}
   html,body{margin:0;padding:0;}
-  body{font-family:'Malgun Gothic','맑은 고딕',-apple-system,'Segoe UI',sans-serif;
+  body{font-family:var(--sans);
     background:var(--bg); color:var(--ink); font-size:14px; line-height:1.5;}
   header.topbar{background:var(--header); color:#fff; padding:12px 20px; display:flex;
     align-items:center; gap:16px; flex-wrap:wrap; position:sticky; top:0; z-index:20; box-shadow:0 2px 8px rgba(0,0,0,.15);}
@@ -447,6 +447,66 @@ var XLSX={};function make_xlsx_lib(a){a.version="0.18.5",a.style_version="1.2.0"
     .rc-eq{ grid-area:eq; } .rc-dt{ grid-area:dt; justify-self:end; } .rc-issue{ grid-area:issue; } .rc-staff{ grid-area:staff; }
     .rc-eq .model{ display:inline; margin-left:8px; }
   }
+
+  /* ===================================================================
+     글씨체 통일 + 검색·필터 영역 정리
+     =================================================================== */
+  /* 한 가지 글씨체(Noto Sans KR): 크기·굵기로만 위계를 만든다 */
+  .brand h1{ font-size:17px; font-weight:700; letter-spacing:-.01em; }
+  .page-title{ font-size:24px; font-weight:700; letter-spacing:-.02em; }
+  .panel-head h2{ font-size:16px; font-weight:700; letter-spacing:-.01em; }
+  .modal-head b, .card-box h3, .dash-section h3{ font-weight:700; }
+  .group-title{ font-weight:700; font-size:13.5px; }
+  .stat-card .num{ font-weight:800; letter-spacing:-.02em; font-variant-numeric:tabular-nums; }
+  .rc-no .no{ font-variant-numeric:tabular-nums; }
+  button, input, select, textarea{ font-family:inherit; }
+
+  /* 찾기 패널: 검색 + 필터 + 초기화 */
+  .lf-panel{ display:flex; flex-direction:column; gap:8px; padding:12px; margin-bottom:12px;
+    background:var(--paper); border:1px solid var(--line); border-radius:8px; }
+  .lf-top{ display:flex; gap:8px; align-items:center; }
+  .lf-panel .lf-search{ flex:1 1 auto; min-width:0; }
+  .lf-filters{ display:grid; grid-template-columns:repeat(6,minmax(0,1fr)); gap:8px; }
+  .lf-panel .search-box input{ height:36px; padding:0 12px 0 36px; border:1px solid var(--line-strong); border-radius:6px;
+    background:var(--bg-elev); font-size:13.5px; }
+  .lf-panel .search-box svg{ left:12px; }
+  .lf-panel .search-box input::placeholder{ color:#8A8F9C; }
+  .lf-panel .search-box input::-webkit-search-cancel-button{ cursor:pointer; }
+  .lf-panel .flt{ width:100%; min-width:0; max-width:none; height:36px; padding:0 26px 0 10px;
+    font-size:13px; font-weight:400; color:var(--ink-2); background-color:var(--bg-elev);
+    border:1px solid var(--line-strong); border-radius:6px; text-overflow:ellipsis; }
+  .lf-panel .flt:hover{ border-color:var(--ink-2); }
+  .lf-panel .flt:focus, .lf-panel .search-box input:focus{ outline:none; border-color:var(--ink); box-shadow:0 0 0 3px rgba(26,34,56,.10); }
+  .lf-panel .flt.is-set{ border-color:var(--brass); color:var(--ink); font-weight:600; background-color:#F7EEDC;
+    box-shadow:inset 0 0 0 1px var(--brass); }
+  .no-match{ padding:44px 20px; text-align:center; color:var(--muted); font-size:13px; }
+  .no-match .big{ font-size:15px; font-weight:600; color:var(--ink-2); margin-bottom:4px; }
+  .no-match button{ margin-top:12px; }
+  .lf-panel .rc-reset{ flex:0 0 auto; height:36px; border-radius:6px; background:var(--bg-elev); }
+  .lf-panel .rc-reset:disabled{ opacity:.45; cursor:default; }
+  .lf-panel .rc-reset:disabled:hover{ background:var(--bg-elev); color:var(--ink-2); border-color:var(--line-strong); }
+
+  /* 결과 요약(왼쪽) + 작업 버튼(오른쪽) */
+  .lf-bar{ display:flex; align-items:center; justify-content:space-between; gap:10px 16px; flex-wrap:wrap; margin:0 0 12px; }
+  .lf-result{ display:flex; align-items:baseline; gap:10px; min-width:0; font-size:12.5px; color:var(--muted); }
+  .lf-result .count-pill{ padding:0; border:none; background:none; border-radius:0; font-size:15px; font-weight:700;
+    color:var(--ink); font-variant-numeric:tabular-nums; }
+  .lf-actions{ display:flex; align-items:center; gap:6px; flex-wrap:wrap; }
+  .lf-actions .btn{ height:32px; padding:0 12px; }
+  .lf-actions .btn svg{ width:15px; height:15px; flex:0 0 auto; }
+  .lf-sep{ width:1px; height:20px; background:var(--line); margin:0 4px; }
+  .rc-head{ margin-top:0; }
+
+  @media (max-width:900px){
+    .lf-filters{ grid-template-columns:repeat(3,minmax(0,1fr)); }
+    .lf-bar{ align-items:flex-start; flex-direction:column; }
+  }
+  @media (max-width:560px){ .lf-filters{ grid-template-columns:repeat(2,minmax(0,1fr)); } .lf-sep{ display:none; } }
+
+  /* 키보드 포커스 · 선택 영역 */
+  .btn:focus-visible, .rc-reset:focus-visible, .ic-btn:focus-visible, .pg-btn:focus-visible, .nav-item:focus-visible{
+    outline:2px solid var(--brass); outline-offset:2px; }
+  ::selection{ background:rgba(201,163,94,.32); color:var(--ink); }
 </style>
 </head>
 <body>
@@ -674,26 +734,34 @@ var XLSX={};function make_xlsx_lib(a){a.version="0.18.5",a.style_version="1.2.0"
     <section class="panel">
       <div class="panel-head"><h2>장애처리 / 유지보수 목록</h2><span class="hint">체크 후 ‘선택 인쇄’ · 행 클릭 시 수정</span></div>
       <div class="panel-body">
-        <div class="list-toolbar">
-          <div class="search-box">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
-            <input id="searchInput" placeholder="관리번호, 고객, 내역, 기종 등 검색…" oninput="renderList(true)"></div>
-          <button class="btn btn-primary btn-sm" onclick="printSelected()">🖨 선택 인쇄</button>
-          <button class="btn btn-outline btn-sm" onclick="openRegionStats()">📊 지역별 A/S 실적</button>
-          <button class="btn btn-outline btn-sm" onclick="exportSelectedExcel()">📤 선택 Excel 내보내기</button>
-          <button class="btn btn-outline btn-sm" onclick="openErpPreview()">🧾 ERP 입력자료</button>
-          <span class="count-pill" id="countPill">0건</span>
+        <!-- 찾기: 검색 + 필터 (한 묶음) -->
+        <div class="lf-panel" role="search" aria-label="리포트 검색 및 필터">
+          <div class="lf-top">
+          <div class="search-box lf-search">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+            <input id="searchInput" type="search" aria-label="검색" placeholder="관리번호, 고객, 내역, 기종 등 검색…" oninput="renderList(true)"></div>
+          <button class="rc-reset" id="fltReset" onclick="clearFilters()" title="검색어·필터 초기화" disabled>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>초기화</button>
+          </div>
+          <div class="lf-filters">
+          <select class="flt" id="fltMgmt" aria-label="관리번호" onchange="renderList(true)"><option value="">관리번호</option></select>
+          <select class="flt" id="fltEquip" aria-label="장비군" onchange="renderList(true)"><option value="">장비군</option></select>
+          <select class="flt" id="fltModel" aria-label="기종" onchange="renderList(true)"><option value="">기종</option></select>
+          <select class="flt" id="fltOp" aria-label="사업자" onchange="renderList(true)"><option value="">사업자</option></select>
+          <select class="flt" id="fltCust" aria-label="고객명/링" onchange="renderList(true)"><option value="">고객명/링</option></select>
+          <select class="flt" id="fltMonth" aria-label="출동 월" onchange="renderList(true)"><option value="">출동 월</option></select>
+          </div>
         </div>
-        <!-- 필터 바 -->
-        <div class="rc-filters">
-          <select class="flt" id="fltMgmt" onchange="renderList(true)"><option value="">관리번호</option></select>
-          <select class="flt" id="fltEquip" onchange="renderList(true)"><option value="">장비군</option></select>
-          <select class="flt" id="fltModel" onchange="renderList(true)"><option value="">기종</option></select>
-          <select class="flt" id="fltOp" onchange="renderList(true)"><option value="">사업자</option></select>
-          <select class="flt" id="fltCust" onchange="renderList(true)"><option value="">고객명/링</option></select>
-          <select class="flt" id="fltMonth" onchange="renderList(true)"><option value="">출동 월</option></select>
-          <button class="rc-reset" onclick="clearFilters()" title="필터 초기화">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>초기화</button>
+        <!-- 결과 요약 + 작업 -->
+        <div class="lf-bar">
+          <div class="lf-result" aria-live="polite"><b class="count-pill" id="countPill">0건</b><span id="fltSummary"></span></div>
+          <div class="lf-actions">
+            <button class="btn btn-outline btn-sm" onclick="openRegionStats()"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg>지역별 A/S 실적</button>
+            <button class="btn btn-outline btn-sm" onclick="openErpPreview()"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M6 3h12v18l-3-2-3 2-3-2-3 2z"/><path d="M9 8h6M9 12h6"/></svg>ERP 입력자료</button>
+            <span class="lf-sep" aria-hidden="true"></span>
+            <button class="btn btn-outline btn-sm" onclick="exportSelectedExcel()"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M14 3H6a1.5 1.5 0 0 0-1.5 1.5v15A1.5 1.5 0 0 0 6 21h12a1.5 1.5 0 0 0 1.5-1.5V8.5z"/><path d="M14 3v5.5h5.5M9 12l5 6M14 12l-5 6"/></svg>선택 Excel 내보내기</button>
+            <button class="btn btn-primary btn-sm" onclick="printSelected()"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M6 9V3h12v6"/><rect x="3" y="9" width="18" height="8" rx="1.5"/><path d="M6 14h12v7H6z"/></svg>선택 인쇄</button>
+          </div>
         </div>
         <!-- 카드 목록 머리글 -->
         <div class="rc-head rc-grid">
@@ -702,6 +770,11 @@ var XLSX={};function make_xlsx_lib(a){a.version="0.18.5",a.style_version="1.2.0"
           <span>고장 및 요청 내역</span><span>출동일시</span><span>지원요원</span>
         </div>
         <div id="listBody" class="rc-list"></div>
+        <div id="listNoMatch" class="no-match hidden">
+          <div class="big">조건에 맞는 리포트가 없습니다</div>
+          <div>검색어나 필터를 바꾸거나 초기화해 보세요.</div>
+          <button class="btn btn-outline btn-sm" onclick="clearFilters()">검색어·필터 초기화</button>
+        </div>
         <div class="pager" id="pager"></div>
         <div id="listEmpty" class="empty-state hidden">
           <div class="big">작성된 리포트가 없습니다</div>
@@ -1090,6 +1163,18 @@ async function deleteReport(id){ if(!confirm('#'+String(id).padStart(4,'0')+' �
 function deleteCurrent(){ if(editingId!=null) deleteReport(editingId); }
 
 function toggleAll(box){ document.querySelectorAll('.rowChk').forEach(c=> c.checked=box.checked); }
+/* 필터 상태: 적용된 필터 강조 · 결과 요약 · 초기화 버튼 활성 */
+function updateFilterUI(n, q){
+  let on=0; ['fltMgmt','fltEquip','fltModel','fltOp','fltCust','fltMonth'].forEach(id=>{ const e=$(id); if(!e) return;
+    const set=!!e.value; e.classList.toggle('is-set', set); if(set) on++; });
+  $('countPill').textContent=n+'건';
+  const parts=[]; if(n!==reports.length) parts.push('전체 '+reports.length+'건 중');
+  if(q) parts.push('검색어 ‘'+$('searchInput').value.trim()+'’');
+  if(on) parts.push('필터 '+on+'개 적용');
+  $('fltSummary').textContent=parts.join(' · ');
+  const rs=$('fltReset'); if(rs) rs.disabled=!(on||q);
+  const nm=$('listNoMatch'); if(nm) nm.classList.toggle('hidden', !(n===0 && reports.length>0));
+}
 function clearFilters(){ ['fltMgmt','fltModel','fltCust','fltEquip','fltOp','fltMonth'].forEach(id=>{const e=$(id); if(e)e.value='';});
   $('searchInput').value=''; renderList(true); }
 function opCell(v){ v=v||''; if(!v) return '-';
@@ -1154,7 +1239,7 @@ function renderList(resetPage){ if(resetPage) listPage=1; refreshFilters();
       && (!fMonth || String(r.dispatchAt||'').slice(0,7)===fMonth)
     ).sort((a,b)=>{ const da=a.dispatchAt||'', db=b.dispatchAt||'';
         if(da&&db) return db.localeCompare(da); if(da) return -1; if(db) return 1; return b.id-a.id; });
-  $('countPill').textContent=rows.length+'건'; $('listEmpty').classList.toggle('hidden',reports.length>0);
+  updateFilterUI(rows.length, q); $('listEmpty').classList.toggle('hidden',reports.length>0);
   const pages=Math.max(1,Math.ceil(rows.length/PAGE_SIZE)); if(listPage>pages) listPage=pages; if(listPage<1) listPage=1;
   const pageRows=rows.slice((listPage-1)*PAGE_SIZE, listPage*PAGE_SIZE);
   if($('chkAll')) $('chkAll').checked=false; const body=$('listBody'); body.innerHTML='';
@@ -1724,7 +1809,7 @@ function exportRegionStats(){ if(!lastRegionStats){toast('먼저 실적을 조�
   XLSX.writeFile(wb,`지역별_AS실적_${today()}.xlsx`); toast('지역별 A/S 실적을 Excel로 내보냈습니다'); }
 function printRegionStats(){ const w=window.open('','_blank');
   w.document.write(`<html><head><title>지역별 A/S 실적</title><meta charset="utf-8">
-    <style>body{font-family:'Malgun Gothic',sans-serif;padding:16px;} h3{text-align:center;}
+    <style>body{font-family:'Noto Sans KR','Malgun Gothic','맑은 고딕',sans-serif;padding:16px;} h3{text-align:center;}
     table{border-collapse:collapse;width:100%;font-size:12px;} th,td{border:1px solid #333;padding:6px 8px;text-align:center;}
     th{background:#dceccb;} td:first-child,th:first-child{background:#dceccb;font-weight:700;}
     </style></head><body><h3>${$('rgTitle').textContent}</h3><table>${$('rgTable').innerHTML}</table></body></html>`);
