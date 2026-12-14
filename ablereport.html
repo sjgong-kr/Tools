@@ -561,6 +561,14 @@ var XLSX={};function make_xlsx_lib(a){a.version="0.18.5",a.style_version="1.2.0"
   .cp-quick button:hover{ border-color:var(--brass); color:var(--ink); }
   .cp-foot{ display:flex; gap:8px; justify-content:flex-end; flex-wrap:wrap; padding-top:4px; border-top:1px solid var(--line); margin-top:2px; padding-top:14px; }
   .ic-btn.copy:hover{ color:var(--brass); }
+
+  /* ============ 목록 페이지 표시 ============ */
+  .pager{ justify-content:space-between; gap:10px; padding:12px 2px 4px; }
+  .pager .pg-size, .pager .pg-range{ display:flex; align-items:center; gap:8px; font-size:12.5px; color:var(--muted); white-space:nowrap; }
+  .pager .pg-size select{ padding:6px 8px; border:1px solid var(--line-strong); border-radius:5px; background:#fff; font-size:13px; color:var(--ink); }
+  .pager .pg-nums{ display:flex; gap:6px; flex-wrap:wrap; justify-content:center; flex:1; }
+  .pager .pg-range b{ color:var(--ink); }
+  @media (max-width:640px){ .pager{ justify-content:center; } .pager .pg-nums{ order:3; flex-basis:100%; } }
 </style>
 </head>
 <body>
@@ -1372,17 +1380,27 @@ function cardHTML(r){
         <button class="ic-btn del" title="삭제" onclick="event.stopPropagation();deleteReport(${r.id})">${ICON.del}</button></span></div>
   </div>`;
 }
-let listPage=1; const PAGE_SIZE=20;
+let listPage=1;
+const PAGE_SIZES=[20,50,100,0];          // 0 = 전체 표시
+let pageSize=50;
+try{ const v=parseInt(localStorage.getItem('ablereport_pageSize'),10); if(PAGE_SIZES.includes(v)) pageSize=v; }catch(e){}
+function setPageSize(v){ pageSize=parseInt(v,10)||0; listPage=1;
+  try{ localStorage.setItem('ablereport_pageSize', String(pageSize)); }catch(e){}
+  renderList(); const ts=document.querySelector('#pageReports .table-scroll'); if(ts) ts.scrollTop=0; }
 function sevClass(r){ const s=r.severity||''; return s==='Critical'?'crit':s==='Major'?'maj':s==='Minor'?'min':'none'; }
 function gotoPage(p){ listPage=p; renderList(); const ts=document.querySelector('#pageReports .table-scroll'); if(ts) ts.scrollTop=0; }
-function renderPager(pages){ const el=$('pager'); if(!el)return;
-  if(pages<=1){ el.innerHTML=''; return; }
-  let h=`<button class="pg-btn" ${listPage<=1?'disabled':''} onclick="gotoPage(${listPage-1})">‹</button>`;
-  let prev=0; for(let p=1;p<=pages;p++){ if(!(p===1||p===pages||Math.abs(p-listPage)<=2)) continue;
-    if(p-prev>1) h+='<span class="pg-ellipsis">…</span>';
-    h+=`<button class="pg-btn ${p===listPage?'active':''}" onclick="gotoPage(${p})">${p}</button>`; prev=p; }
-  h+=`<button class="pg-btn" ${listPage>=pages?'disabled':''} onclick="gotoPage(${listPage+1})">›</button>`;
-  el.innerHTML=h; }
+function renderPager(pages, total){ const el=$('pager'); if(!el)return;
+  if(!total){ el.innerHTML=''; return; }
+  const size=pageSize||total, from=(listPage-1)*size+1, to=Math.min(total, listPage*size);
+  const sel=`<label class="pg-size">한 페이지 <select onchange="setPageSize(this.value)" aria-label="한 페이지 표시 줄 수">${
+    PAGE_SIZES.map(v=>`<option value="${v}" ${v===pageSize?'selected':''}>${v?v+'줄':'전체'}</option>`).join('')}</select></label>`;
+  let nums='';
+  if(pages>1){
+    nums+=`<button class="pg-btn" ${listPage<=1?'disabled':''} onclick="gotoPage(${listPage-1})" aria-label="이전 페이지">‹</button>`;
+    for(let p=1;p<=pages;p++) nums+=`<button class="pg-btn ${p===listPage?'active':''}" onclick="gotoPage(${p})" ${p===listPage?'aria-current="page"':''}>${p}</button>`;
+    nums+=`<button class="pg-btn" ${listPage>=pages?'disabled':''} onclick="gotoPage(${listPage+1})" aria-label="다음 페이지">›</button>`;
+  }
+  el.innerHTML = sel + `<div class="pg-nums">${nums}</div>` + `<span class="pg-range"><b>${from}–${to}</b> / ${total}건</span>`; }
 function renderList(resetPage){ if(resetPage) listPage=1; refreshFilters();
   const q=$('searchInput').value.trim().toLowerCase();
   const fMgmt=$('fltMgmt')?.value||'', fModel=$('fltModel')?.value||'',
@@ -1397,11 +1415,12 @@ function renderList(resetPage){ if(resetPage) listPage=1; refreshFilters();
     ).sort((a,b)=>{ const da=a.dispatchAt||'', db=b.dispatchAt||'';
         if(da&&db) return db.localeCompare(da); if(da) return -1; if(db) return 1; return b.id-a.id; });
   updateFilterUI(rows.length, q); $('listEmpty').classList.toggle('hidden',reports.length>0);
-  const pages=Math.max(1,Math.ceil(rows.length/PAGE_SIZE)); if(listPage>pages) listPage=pages; if(listPage<1) listPage=1;
-  const pageRows=rows.slice((listPage-1)*PAGE_SIZE, listPage*PAGE_SIZE);
+  const size=pageSize||Math.max(rows.length,1);
+  const pages=Math.max(1,Math.ceil(rows.length/size)); if(listPage>pages) listPage=pages; if(listPage<1) listPage=1;
+  const pageRows=rows.slice((listPage-1)*size, listPage*size);
   if($('chkAll')) $('chkAll').checked=false; const body=$('listBody'); body.innerHTML='';
   pageRows.forEach(r=>{ body.insertAdjacentHTML('beforeend', cardHTML(r)); });
-  renderPager(pages);
+  renderPager(pages, rows.length);
   if(typeof renderDashboard==='function' && !$('pageDashboard').classList.contains('hidden')) renderDashboard();
 }
 
