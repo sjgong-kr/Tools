@@ -507,6 +507,45 @@ var XLSX={};function make_xlsx_lib(a){a.version="0.18.5",a.style_version="1.2.0"
   .btn:focus-visible, .rc-reset:focus-visible, .ic-btn:focus-visible, .pg-btn:focus-visible, .nav-item:focus-visible{
     outline:2px solid var(--brass); outline-offset:2px; }
   ::selection{ background:rgba(201,163,94,.32); color:var(--ink); }
+
+  /* ============ 유지보수 실적 집계 (대시보드) ============ */
+  .pf-bar{ display:flex; flex-wrap:wrap; gap:10px 16px; align-items:center; justify-content:space-between; }
+  .pf-bar .pf-left{ display:flex; flex-wrap:wrap; gap:10px; align-items:center; }
+  .pf-bar label{ font-size:12.5px; color:var(--muted); font-weight:600; display:flex; align-items:center; gap:6px; white-space:nowrap; }
+  .pf-bar select{ padding:7px 10px; border:1px solid var(--line-strong); border-radius:var(--radius); background:#fff; font-size:13px; }
+  .pf-note{ font-size:12px; color:var(--muted); margin:10px 0 0; line-height:1.6; }
+  .pf-head{ display:flex; align-items:baseline; justify-content:space-between; gap:10px; margin-bottom:12px; }
+  .pf-head h3{ margin:0 !important; }
+  .pf-head .meta{ font-size:12px; color:var(--muted); }
+  .pf-no{ display:inline-flex; align-items:center; justify-content:center; width:22px; height:22px; border-radius:50%;
+    background:var(--ink); color:#fff; font-size:12px; font-weight:700; margin-right:8px; font-family:var(--sans); vertical-align:2px; }
+  .pf-scroll{ overflow-x:auto; }
+  .pf-table{ width:100%; border-collapse:collapse; font-size:13px; font-variant-numeric:tabular-nums; }
+  .pf-table thead th{ background:var(--ink); color:#fff; font-weight:700; padding:9px 6px; text-align:center; white-space:nowrap;
+    border-left:1px solid rgba(255,255,255,.18); }
+  .pf-table thead th.now{ background:var(--brass); }
+  .pf-table tbody th{ background:var(--paper); color:var(--ink); font-weight:700; text-align:center; padding:8px 12px;
+    border:1px solid var(--line); white-space:nowrap; }
+  .pf-table td{ border:1px solid var(--line); text-align:center; padding:8px 4px; min-width:42px; color:var(--ink-2); }
+  .pf-table td.tot{ font-weight:800; color:var(--ink); background:#FCFBF7; }
+  .pf-table td.zero{ color:#C9C3B6; }
+  .pf-table tfoot th, .pf-table tfoot td{ border:none; padding:10px 4px; font-weight:800; font-size:14.5px; color:var(--accent); text-align:center; }
+  .pf-table tfoot th{ color:var(--ink); }
+  .pf-table .grp{ background:#fff; font-weight:800; }
+  .pf-table .note{ text-align:left; color:var(--muted); font-size:12px; padding-left:10px; min-width:120px; }
+  .pf-grid2{ display:grid; grid-template-columns:1fr; gap:0; }
+  .pf-cards{ display:grid; grid-template-columns:repeat(auto-fill,minmax(220px,1fr)); gap:14px; }
+  .pf-card{ border:1px solid var(--line); border-radius:var(--radius); background:#fff; overflow:hidden; }
+  .pf-card.zero{ opacity:.55; }
+  .pf-card .pc-h{ display:flex; justify-content:space-between; align-items:center; padding:10px 14px;
+    background:#FFF3B0; border-bottom:1px solid var(--line); font-weight:800; color:var(--ink); }
+  .pf-card .pc-h b{ font-family:var(--serif); font-size:20px; }
+  .pf-card table{ width:100%; border-collapse:collapse; font-size:13px; }
+  .pf-card td{ padding:6px 14px; border-bottom:1px dashed var(--line); }
+  .pf-card td:last-child{ text-align:right; font-weight:700; color:var(--ink); font-variant-numeric:tabular-nums; }
+  .pf-card td.z{ color:#C9C3B6; font-weight:400; }
+  .pf-card .pc-f{ display:flex; justify-content:space-between; padding:8px 14px; font-weight:800; }
+  .pf-card .pc-f span:last-child{ color:var(--accent); }
 </style>
 </head>
 <body>
@@ -556,6 +595,22 @@ var XLSX={};function make_xlsx_lib(a){a.version="0.18.5",a.style_version="1.2.0"
     <h2 class="page-title">대시보드</h2>
     <p class="page-sub">기술지원 / 유지보수 내역 요약</p>
     <div class="stat-grid" id="statGrid"></div>
+
+    <!-- ===== 유지보수 실적 집계 ===== -->
+    <div class="dash-section">
+      <div class="pf-bar">
+        <div class="pf-left">
+          <h3 style="margin:0;">유지보수 실적</h3>
+          <label for="perfYear">연도 <select id="perfYear" onchange="perfYear=+this.value; renderPerf()"></select></label>
+          <label for="perfBasis">집계 기준
+            <select id="perfBasis" onchange="perfBasis=this.value; renderPerf()">
+              <option value="dispatchAt">출동일</option><option value="requestAt">고객 요청일</option></select></label>
+        </div>
+        <button class="btn btn-primary" onclick="exportPerfExcel()">📊 실적 Excel 내보내기</button>
+      </div>
+      <p class="pf-note" id="perfNote"></p>
+    </div>
+    <div id="perfWrap"></div>
   </section>
 
   <!-- ============ 보고서 ============ -->
@@ -588,7 +643,7 @@ var XLSX={};function make_xlsx_lib(a){a.version="0.18.5",a.style_version="1.2.0"
           <div class="grid2">
             <div class="field"><label>지원내역 (에이블 자체)</label>
               <select id="f_ableSupportType"><option value="">선택</option>
-                <option>기술지원</option><option>장애처리</option><option>정기점검</option><option>작업지원</option></select></div>
+                <option>기술지원</option><option>장애처리</option><option>정기점검</option><option>작업지원</option><option>문서/절차서 지원</option><option>특별점검</option></select></div>
             <div class="field"><label>KT 지원구분</label>
               <div class="radio-row">
                 <label><input type="radio" name="supportCategory" value="AS" onchange="syncSupplier()">AS</label>
@@ -792,7 +847,8 @@ var XLSX={};function make_xlsx_lib(a){a.version="0.18.5",a.style_version="1.2.0"
       <h3>📊 Excel 내보내기</h3>
       <p class="desc">전체 리포트를 통합 유지보수 양식(디자인·근로구분·자동 열너비 포함)으로 내려받습니다.</p>
       <div class="kv"><span>현재 리포트 수</span><b id="cvCount">0건</b></div>
-      <div style="margin-top:16px;"><button class="btn btn-primary" onclick="exportExcel()">📊 전체 Excel 내보내기</button></div>
+      <div style="margin-top:16px; display:flex; gap:8px; flex-wrap:wrap;"><button class="btn btn-primary" onclick="exportExcel()">📊 전체 Excel 내보내기</button>
+        <button class="btn btn-outline" onclick="exportPerfExcel()">📈 실적 집계 Excel (대시보드 기준)</button></div>
       <p class="desc" style="margin-top:14px;">※ 선택 항목만 내보내기·ERP 입력자료·지역별 A/S 실적은 <b>보고서</b> 페이지의 도구 모음에서 사용할 수 있습니다.</p>
     </div>
     <div class="card-box">
@@ -918,10 +974,10 @@ var XLSX={};function make_xlsx_lib(a){a.version="0.18.5",a.style_version="1.2.0"
 let reports = [];
 let editingId = null;
 let editingDocId = null;   // Firestore 문서 ID (수정/삭제용)
-let equipmentGroups = ['ROADM','IP-MPLS','7210SAS'];
+let equipmentGroups = ['ROADM','IP-MPLS','EMS','7210SAS'];
 let modelNames = ['1830PSS-32','1830PSS-8','NFM-T','7750-SR-7','7750-SR-A7','7250 IXR-R6','7210-SAS-S','7210SAS-T ETR'];
 let ktRegions = ['강남','서부','강북','강원','경북','대구','충남','충북','전남','전북','부산','경남','제주','판교','고양'];
-let operators = ['KT','세종텔레콤','경기도청','유티정보'];
+let operators = ['KT','KINX','세종텔레콤','판교자율주행','한국도로공사','부산시청','경기도청','유티정보'];
 
 /* ===================== Firebase (Firestore) ===================== */
 const firebaseConfig = {
@@ -964,6 +1020,7 @@ function applySnapshot(snap){
 }
 function applySettings(s){ if(!s)return;
   if(Array.isArray(s.equipmentGroups)&&s.equipmentGroups.length) equipmentGroups=s.equipmentGroups;
+  if(!equipmentGroups.includes('EMS')) equipmentGroups.push('EMS');
   if(Array.isArray(s.modelNames)&&s.modelNames.length) modelNames=s.modelNames;
   if(Array.isArray(s.ktRegions)&&s.ktRegions.length) ktRegions=s.ktRegions;
   if(Array.isArray(s.operators)&&s.operators.length) operators=s.operators;
@@ -1283,6 +1340,197 @@ function renderDashboard(){ const el=$('statGrid'); if(!el)return;
   el.innerHTML=cards.map(c=>`<div class="stat-card">
     <div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="${c.ic}"/></svg></div>
     <div class="num">${c.num}</div><div class="lbl">${c.lbl}</div></div>`).join('');
+  renderPerf();
+}
+
+/* =========================================================================
+   유지보수 실적 집계 — 대시보드 표 + 실적 Excel 내보내기 공용
+   (통합 유지보수 실적정리 엑셀과 같은 기준)
+   ========================================================================= */
+const PERF = {
+  // 보고서에 표시할 사업자 순서 — 목록에 없는 사업자는 '기타'로 집계
+  ops: ['KT','KINX','세종텔레콤','판교자율주행','한국도로공사','부산시청','기타'],
+  // 같은 사업자를 다른 이름으로 입력한 경우 묶어서 집계
+  opAlias: {'경기도청':'판교자율주행', '유티정보':'판교자율주행'},
+  kinds: ['장애처리','작업지원','기술지원','문서/절차서 지원','정기점검','특별점검'],
+  groups: [['장애지원',['장애처리']], ['현장/유선',['기술지원','작업지원','문서/절차서 지원']], ['점검',['정기점검','특별점검']]],
+  equips: ['ROADM','IP-MPLS','EMS'],
+  // 기종명이 이 패턴이면 장비군과 상관없이 EMS 로 집계
+  emsRe: /NFM-?T|NFM-?P|WS-?NOC|NSP|TNMS|\bEMS\b/i
+};
+let perfYear = null;
+let perfBasis = 'dispatchAt';   // 'dispatchAt' 출동일 | 'requestAt' 고객 요청일
+
+function perfOp(r){ const v=String(r.operator||'').trim(); const a=PERF.opAlias[v]||v; return PERF.ops.includes(a)?a:'기타'; }
+function perfEq(r){ const g=String(r.equipmentGroup||'').trim();
+  if(g==='EMS' || PERF.emsRe.test(r.modelName||'')) return 'EMS'; return PERF.equips.includes(g)?g:'기타'; }
+function perfKind(r){ const k=String(r.ableSupportType||'').trim(); return PERF.kinds.includes(k)?k:'기타'; }
+// 기준일이 비어 있으면 다른 날짜로 대신합니다
+function perfDate(r){ return String(r[perfBasis] || r.dispatchAt || r.requestAt || '').slice(0,10); }
+
+function perfYears(){ const ys=new Set();
+  reports.forEach(r=>{ const d=perfDate(r); if(/^\d{4}-/.test(d)) ys.add(+d.slice(0,4)); });
+  return [...ys].sort((a,b)=>b-a); }
+
+// 항목 × (Total + 1~12월) 행렬
+function perfMatrix(rows, items, keyFn){
+  const out=items.map(label=>({label, total:0, m:Array(13).fill(0)}));
+  const idx=new Map(items.map((v,i)=>[v,i]));
+  rows.forEach(x=>{ const i=idx.get(keyFn(x)); if(i==null) return; out[i].total++; out[i].m[x.m]++; });
+  return out; }
+function perfSum(mat){ const s={total:0, m:Array(13).fill(0)};
+  mat.forEach(o=>{ s.total+=o.total; o.m.forEach((v,i)=> s.m[i]+=v); }); return s; }
+
+function perfCompute(year){
+  const rows=reports.filter(r=>perfDate(r).slice(0,4)===String(year))
+    .map(r=>({ r, m:+perfDate(r).slice(5,7)||0, op:perfOp(r), eq:perfEq(r), kind:perfKind(r) }));
+  const equips=[...PERF.equips, ...(rows.some(x=>x.eq==='기타')?['기타']:[])];
+  const kinds=[...PERF.kinds, ...(rows.some(x=>x.kind==='기타')?['기타']:[])];
+  const groups=PERF.groups.map(([g,ks])=>[g,ks.slice()]); if(kinds.includes('기타')) groups.push(['기타',['기타']]);
+  const eqM=perfMatrix(rows,equips,x=>x.eq), kindM=perfMatrix(rows,kinds,x=>x.kind), opM=perfMatrix(rows,PERF.ops,x=>x.op);
+  const byOp={}; PERF.ops.forEach(op=>{ byOp[op]=perfMatrix(rows.filter(x=>x.op===op),kinds,x=>x.kind); });
+  const cross={}; kinds.forEach(k=>{ cross[k]={}; PERF.ops.forEach(o=> cross[k][o]=0); });
+  rows.forEach(x=>{ cross[x.kind][x.op]++; });
+  const people=rows.reduce((s,x)=>{ const n=Number(x.r.supportCount); return s+(isNaN(n)?0:n); },0);
+  return { year, rows, total:rows.length, equips, kinds, groups, eqM, kindM, opM, byOp, cross, people,
+    basisLabel: perfBasis==='requestAt'?'고객 요청일':'출동일' };
+}
+
+/* ---------- 대시보드 표 ---------- */
+const pfN=v=> v?v:'';
+function pfMonthTable(P, firstHead, mat){
+  const sum=perfSum(mat), now=new Date(), curM=(now.getFullYear()===P.year)?now.getMonth()+1:0;
+  const td=(v,cls)=>`<td class="${(cls||'')+(v?'':' zero')}">${v?v:''}</td>`;
+  return `<div class="pf-scroll"><table class="pf-table">
+    <thead><tr><th>${firstHead}</th><th>${P.year}년 Total</th>${[...Array(12)].map((_,i)=>`<th class="${i+1===curM?'now':''}">${i+1}월</th>`).join('')}</tr></thead>
+    <tbody>${mat.map(o=>`<tr><th>${esc(o.label)}</th>${td(o.total,'tot')}${o.m.slice(1).map(v=>td(v)).join('')}</tr>`).join('')}</tbody>
+    <tfoot><tr><th>총계</th><td>${pfN(sum.total)}</td>${sum.m.slice(1).map(v=>`<td>${pfN(v)}</td>`).join('')}</tr></tfoot>
+  </table></div>`; }
+
+function pfSection(no, title, meta, body){
+  return `<div class="dash-section"><div class="pf-head"><h3><span class="pf-no">${no}</span>${title}</h3><span class="meta">${meta||''}</span></div>${body}</div>`; }
+
+function renderPerf(){ const wrap=$('perfWrap'); if(!wrap) return;
+  const ys=perfYears(); const cur=new Date().getFullYear();
+  if(!perfYear || !ys.includes(perfYear)) perfYear = ys.length ? ys[0] : cur;
+  const yOpts=ys.length?ys:[cur];
+  $('perfYear').innerHTML=yOpts.map(y=>`<option value="${y}" ${y===perfYear?'selected':''}>${y}년</option>`).join('');
+  $('perfBasis').value=perfBasis;
+  const P=perfCompute(perfYear);
+  $('perfNote').innerHTML=`${P.year}년 <b>${P.total}건</b> · ${P.basisLabel} 기준 · 투입 인원 ${P.people}명 &nbsp;|&nbsp; `+
+    `경기도청·유티정보 → 판교자율주행, 목록에 없는 사업자 → 기타 · 기종명이 NFM-T/NFM-P/WS-NOC/NSP/TNMS 이면 EMS 로 집계`;
+
+  // ① 구분 × 사업자
+  const opsTot={}; PERF.ops.forEach(o=> opsTot[o]=0);
+  let body1='';
+  P.groups.forEach(([g,ks])=>{ ks.forEach((k,i)=>{ let rowSum=0;
+    const cells=PERF.ops.map(o=>{ const v=P.cross[k][o]; rowSum+=v; opsTot[o]+=v; return `<td class="${v?'':'zero'}">${pfN(v)}</td>`; }).join('');
+    body1+=`<tr>${i===0?`<th class="grp" rowspan="${ks.length}">${g}</th>`:''}<th>${esc(k)}</th>${cells}<td class="tot${rowSum?'':' zero'}">${pfN(rowSum)}</td></tr>`; }); });
+  const t1=`<div class="pf-scroll"><table class="pf-table">
+    <thead><tr><th>구분</th><th>지원내역</th>${PERF.ops.map(o=>`<th>${o}</th>`).join('')}<th>합계</th></tr></thead>
+    <tbody>${body1}</tbody>
+    <tfoot><tr><th colspan="2">계</th>${PERF.ops.map(o=>`<td>${pfN(opsTot[o])}</td>`).join('')}<td>${pfN(P.total)}</td></tr></tfoot></table></div>`;
+
+  // ⑤ 사업자별 카드 (모든 사업자)
+  const cards=PERF.ops.map(op=>{ const mat=P.byOp[op], tot=perfSum(mat).total;
+    return `<div class="pf-card ${tot?'':'zero'}"><div class="pc-h"><span>${op}</span><b>${tot}</b></div>
+      <table>${mat.map(o=>`<tr><td>${esc(o.label)}</td><td class="${o.total?'':'z'}">${o.total||'-'}</td></tr>`).join('')}</table>
+      <div class="pc-f"><span>총계</span><span>${tot}</span></div></div>`; }).join('');
+
+  wrap.innerHTML =
+    pfSection('1','사업자별 실적 (KT, 기타 사업자)', `${P.year}년 · 구분 × 사업자`, t1) +
+    pfSection('2',`${P.year}년도 유지보수 장비군별 지원 내역`, '장비군 × 월', pfMonthTable(P,'장비군',P.eqM)) +
+    pfSection('3',`${P.year}년도 유지보수 지원 실적`, '지원내역 × 월', pfMonthTable(P,'지원내역',P.kindM)) +
+    pfSection('4',`${P.year}년도 사업자별 유지보수 지원 실적`, '사업자 × 월', pfMonthTable(P,'사업자',P.opM)) +
+    pfSection('5',`${P.year}년도 사업자별 지원 실적`, '사업자마다 지원내역별 건수 · 월별 상세는 Excel 의 ⑤ 시트', `<div class="pf-cards">${cards}</div>`);
+}
+
+/* ---------- 실적 Excel 내보내기 ---------- */
+function exportPerfExcel(){
+  if(typeof XLSX==='undefined'){ toast('Excel 라이브러리 로드 실패'); return; }
+  if(!reports.length){ toast('내보낼 리포트가 없습니다'); return; }
+  const P=perfCompute(perfYear||new Date().getFullYear());
+  if(!P.total){ toast(`${P.year}년 데이터가 없습니다`); return; }
+  const FN='맑은 고딕';
+  const bdB={style:'thin',color:{rgb:'000000'}}, bdW={style:'thin',color:{rgb:'FFFFFF'}}, bdL={style:'thin',color:{rgb:'BFBFBF'}};
+  const ST={
+    title:{font:{name:FN,sz:20,bold:true},alignment:{horizontal:'center',vertical:'center'}},
+    sub:{font:{name:FN,sz:9.5,color:{rgb:'808080'}},alignment:{horizontal:'left',vertical:'center'}},
+    head:{font:{name:FN,sz:11,bold:true,color:{rgb:'FFFFFF'}},fill:{fgColor:{rgb:'000000'}},alignment:{horizontal:'center',vertical:'center'},border:{left:bdW,right:bdW}},
+    headC:{font:{name:FN,sz:11,bold:true,color:{rgb:'FFFFFF'}},fill:{fgColor:{rgb:'00B0F0'}},alignment:{horizontal:'center',vertical:'center',wrapText:true},border:{top:bdL,bottom:bdL,left:bdL,right:bdL}},
+    lab:{font:{name:FN,sz:11,bold:true},alignment:{horizontal:'center',vertical:'center'},border:{top:bdB,bottom:bdB,left:bdB,right:bdB}},
+    cell:{font:{name:FN,sz:11},alignment:{horizontal:'center',vertical:'center'},border:{top:bdB,bottom:bdB,left:bdB,right:bdB}},
+    cellB:{font:{name:FN,sz:11,bold:true},alignment:{horizontal:'center',vertical:'center'},border:{top:bdB,bottom:bdB,left:bdB,right:bdB}},
+    labL:{font:{name:FN,sz:11,bold:true},alignment:{horizontal:'center',vertical:'center'},border:{top:bdL,bottom:bdL,left:bdL,right:bdL}},
+    cellL:{font:{name:FN,sz:11},alignment:{horizontal:'center',vertical:'center'},border:{top:bdL,bottom:bdL,left:bdL,right:bdL}},
+    noteL:{font:{name:FN,sz:9.5,color:{rgb:'808080'}},alignment:{horizontal:'left',vertical:'center'},border:{top:bdL,bottom:bdL,left:bdL,right:bdL}},
+    sumL:{font:{name:FN,sz:12,bold:true},fill:{fgColor:{rgb:'DEEFFA'}},alignment:{horizontal:'center',vertical:'center'},border:{top:bdL,bottom:bdL,left:bdL,right:bdL}},
+    totLab:{font:{name:FN,sz:12,bold:true},alignment:{horizontal:'center',vertical:'center'}},
+    tot:{font:{name:FN,sz:12,bold:true,color:{rgb:'FF0000'}},alignment:{horizontal:'center',vertical:'center'}},
+    yel:{font:{name:FN,sz:12,bold:true},fill:{fgColor:{rgb:'FFFF00'}},alignment:{horizontal:'center',vertical:'center'},border:{top:bdB,bottom:bdB,left:bdB,right:bdB}},
+    yelC:{font:{name:FN,sz:11,bold:true},fill:{fgColor:{rgb:'FFFDE7'}},alignment:{horizontal:'center',vertical:'center'},border:{top:bdB,bottom:bdB,left:bdB,right:bdB}},
+    red:{font:{name:FN,sz:11,bold:true,color:{rgb:'FF0000'}},alignment:{horizontal:'left',vertical:'center'}}
+  };
+  // 시트 작성 도우미 : 0 은 빈칸(이미지 양식과 같음)
+  const mk=()=>({ws:{}, merges:[], rows:[], R:0, C:0});
+  const put=(S,r,c,v,st)=>{ const cell=(typeof v==='number')?(v?{t:'n',v}:{t:'s',v:''}):{t:'s',v:String(v==null?'':v)};
+    if(st) cell.s=st; S.ws[XLSX.utils.encode_cell({r,c})]=cell; S.R=Math.max(S.R,r); S.C=Math.max(S.C,c); };
+  const merge=(S,r1,c1,r2,c2)=> S.merges.push({s:{r:r1,c:c1},e:{r:r2,c:c2}});
+  const height=(S,r,h)=>{ S.rows[r]={hpt:h}; };
+  const done=(S,cols)=>{ S.ws['!ref']=XLSX.utils.encode_range({s:{r:0,c:0},e:{r:S.R,c:S.C}});
+    S.ws['!merges']=S.merges; S.ws['!cols']=cols.map(w=>({wch:w})); S.ws['!rows']=S.rows; return S.ws; };
+  const MH=[`${P.year}년 Total`, ...[...Array(12)].map((_,i)=>`${i+1}월`)];
+  const sub=`${P.year}년 ${P.basisLabel} 기준 · 총 ${P.total}건 · 기술지원 REPORT ${new Date().toLocaleDateString('ko-KR')} 추출`;
+
+  // 월별 표 (②③④ 공용)
+  function monthSheet(title, firstHead, mat, note){ const S=mk(), n=MH.length;
+    put(S,0,0,title,ST.title); for(let c=1;c<=n;c++) put(S,0,c,'',ST.title); merge(S,0,0,0,n); height(S,0,44);
+    put(S,1,0,sub,ST.sub); merge(S,1,0,1,n);
+    [firstHead,...MH].forEach((h,c)=> put(S,3,c,h,ST.head)); height(S,3,24);
+    let r=4; mat.forEach(o=>{ put(S,r,0,o.label,ST.lab); put(S,r,1,o.total,ST.cellB); o.m.slice(1).forEach((v,i)=> put(S,r,2+i,v,ST.cell)); height(S,r,22); r++; });
+    r++; const s=perfSum(mat); put(S,r,0,'총계',ST.totLab); put(S,r,1,s.total,ST.tot); s.m.slice(1).forEach((v,i)=> put(S,r,2+i,v,ST.tot)); height(S,r,26);
+    if(note){ r+=2; put(S,r,0,note,ST.red); merge(S,r,0,r,6); }
+    return done(S,[18,15,...Array(12).fill(10)]); }
+
+  // ① 사업자별 실적
+  function sheet1(){ const S=mk(), head=['구분','지원내역',...PERF.ops,'합계','비고'], n=head.length-1;
+    put(S,0,0,'① 사업자별 실적 (KT, 기타 사업자)',{font:{name:FN,sz:16,bold:true}}); merge(S,0,0,0,n); height(S,0,30);
+    put(S,1,0,sub,ST.sub); merge(S,1,0,1,n);
+    head.forEach((h,c)=> put(S,3,c,h,ST.headC)); height(S,3,30);
+    const notes={'작업지원':'기존 양식에 없던 구분','문서/절차서 지원':'신규 구분'};
+    let r=4; const opsTot={}; PERF.ops.forEach(o=>opsTot[o]=0);
+    P.groups.forEach(([g,ks])=>{ const r0=r;
+      ks.forEach(k=>{ put(S,r,0,g,ST.labL); put(S,r,1,k,ST.cellL); let sum=0;
+        PERF.ops.forEach((o,i)=>{ const v=P.cross[k][o]; sum+=v; opsTot[o]+=v; put(S,r,2+i,v,ST.cellL); });
+        put(S,r,2+PERF.ops.length,sum,ST.labL); put(S,r,3+PERF.ops.length,notes[k]||'',ST.noteL); height(S,r,24); r++; });
+      if(r-1>r0) merge(S,r0,0,r-1,0); });
+    put(S,r,0,'계',ST.sumL); put(S,r,1,'',ST.sumL); merge(S,r,0,r,1);
+    PERF.ops.forEach((o,i)=> put(S,r,2+i,opsTot[o],ST.sumL)); put(S,r,2+PERF.ops.length,P.total,ST.sumL); put(S,r,3+PERF.ops.length,'',ST.sumL); height(S,r,28);
+    return done(S,[13,17,...PERF.ops.map(()=>12.5),10,22]); }
+
+  // ⑤ 사업자별 지원 실적 — 모든 사업자 블록
+  function sheet5(){ const S=mk(), n=MH.length;
+    put(S,0,0,`${P.year}년도 사업자별 지원 실적`,ST.title); merge(S,0,0,0,n); height(S,0,44);
+    put(S,1,0,sub,ST.sub); merge(S,1,0,1,n);
+    let r=3;
+    PERF.ops.forEach(op=>{ const mat=P.byOp[op], s=perfSum(mat);
+      ['지원내역',...MH].forEach((h,c)=> put(S,r,c,h,ST.head)); height(S,r,22); r++;
+      put(S,r,0,op,ST.yel); put(S,r,1,s.total,ST.yelC); s.m.slice(1).forEach((v,i)=> put(S,r,2+i,v,ST.yelC)); height(S,r,22); r++;
+      mat.forEach(o=>{ put(S,r,0,o.label,ST.lab); put(S,r,1,o.total,ST.cell); o.m.slice(1).forEach((v,i)=> put(S,r,2+i,v,ST.cell)); height(S,r,20); r++; });
+      put(S,r,0,'총계',ST.totLab); put(S,r,1,s.total,ST.tot); s.m.slice(1).forEach((v,i)=> put(S,r,2+i,v,ST.tot)); height(S,r,24);
+      r+=3; });
+    return done(S,[20,15,...Array(12).fill(10)]); }
+
+  const wb=XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, sheet1(), '①사업자별실적');
+  XLSX.utils.book_append_sheet(wb, monthSheet(`${P.year}년도 유지보수 장비군별 지원 내역`,'장비군',P.eqM,'* EMS : 기종명이 NFM-T / NFM-P / WS-NOC / NSP / TNMS 인 건'), '②장비군별');
+  XLSX.utils.book_append_sheet(wb, monthSheet(`${P.year}년도 유지보수 지원 실적`,'지원내역',P.kindM), '③지원실적');
+  XLSX.utils.book_append_sheet(wb, monthSheet(`${P.year}년도 사업자별 유지보수 지원 실적`,'사업자',P.opM), '④사업자별월별');
+  XLSX.utils.book_append_sheet(wb, sheet5(), '⑤사업자별지원실적');
+  // 근거 자료 : 같은 연도 리포트를 기존 통합 유지보수 내역 양식으로
+  XLSX.utils.book_append_sheet(wb, buildDetailSheet(P.rows.map(x=>x.r), P.year), `4.유지보수 내역(${P.year})`);
+  XLSX.writeFile(wb, `통합_유지보수_실적정리_${P.year}_${today()}.xlsx`);
+  toast(`${P.year}년 실적 ${P.total}건을 Excel로 내보냈습니다 (실적 5종 + 상세 내역)`);
 }
 
 /* ===== 백업 / 복구 ===== */
@@ -1470,6 +1718,11 @@ $('jsonFile').addEventListener('change',e=>{ const f=e.target.files[0]; if(!f)re
 function exportExcel(list, fnamePrefix){ const data=Array.isArray(list)?list:reports;
   if(!data.length){toast('내보낼 리포트가 없습니다');return;}
   if(typeof XLSX==='undefined'){toast('Excel 라이브러리 로드 실패');return;}
+  const ws=buildDetailSheet(data);
+  const wb=XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb,ws,'4.유지보수 내역(2026)');
+  XLSX.writeFile(wb,`${fnamePrefix||'통합'}_유지보수_내역_${today()}.xlsx`); toast(data.length+'건을 Excel로 내보냈습니다 (디자인·근로구분 포함)'); }
+/* 통합 유지보수 내역 시트 1장을 만들어 돌려줍니다 (전체 Excel · 실적 Excel 공용) */
+function buildDetailSheet(data, yearLabel){
   const ws={}; const put=(r,c,cell)=>{ ws[XLSX.utils.encode_cell({r,c})]=cell; };
   const S=(r,c,val)=>put(r,c,{t:'s',v:String(val==null?'':val)});
   const putDate=(r,c,dts)=>{ if(!dts){S(r,c,'');return;} const[y,m,d]=dts.slice(0,10).split('-').map(Number);
@@ -1477,7 +1730,7 @@ function exportExcel(list, fnamePrefix){ const data=Array.isArray(list)?list:rep
   const putTime=(r,c,dts)=>{ if(!dts||dts.length<16){S(r,c,'');return;} const[h,mi]=dts.slice(11,16).split(':').map(Number);
     put(r,c,{t:'n',v:(h*60+mi)/1440,z:'h:mm'}); };
   // 1행: 제목 + 그룹 헤더
-  S(0,2,'4. 통합 ROADM/IP-MPLS/EMS 유지보수 내역 (2026)');
+  S(0,2,`4. 통합 ROADM/IP-MPLS/EMS 유지보수 내역 (${yearLabel||2026})`);
   S(0,13,'고객 요청 일자/시간'); S(0,15,'출동일 일자/시간'); S(0,17,'도착 일자/시간'); S(0,19,'복귀 시간 (작업 종료)');
   // 2행: 컬럼 헤더 (C(2) ~ AF(31))
   const H=['No','장비군','기종명','지원내역\n(에이블 자체)','KT\n지원구분\n(AS, BS, 유지보수, 문의)','KT\n지원내역(상세)',
@@ -1538,8 +1791,7 @@ function exportExcel(list, fnamePrefix){ const data=Array.isArray(list)?list:rep
       }
     }
   }
-  const wb=XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb,ws,'4.유지보수 내역(2026)');
-  XLSX.writeFile(wb,`${fnamePrefix||'통합'}_유지보수_내역_${today()}.xlsx`); toast(data.length+'건을 Excel로 내보냈습니다 (디자인·근로구분 포함)'); }
+  return ws; }
 
 /* ===== 공용 미리보기 모달 ===== */
 let pvExportFn=null;
